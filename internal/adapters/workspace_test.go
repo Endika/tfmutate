@@ -877,3 +877,24 @@ func TestPrepareValidateHonoursTheTimeout(t *testing.T) {
 		t.Fatalf("took %v", time.Since(start))
 	}
 }
+
+func TestTail(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		n    int
+		want string
+	}{
+		{"fewer lines than n", "a\nb\n", 3, "a\nb"},
+		{"exactly n lines", "a\nb\nc\n", 3, "a\nb\nc"},
+		{"more lines than n", "a\nb\nc\nd\n", 2, "c\nd"},
+		{"empty output", "", 3, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tail([]byte(tc.out), tc.n); got != tc.want {
+				t.Errorf("tail(%q, %d) = %q, want %q", tc.out, tc.n, got, tc.want)
+			}
+		})
+	}
+}

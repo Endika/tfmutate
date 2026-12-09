@@ -129,10 +129,7 @@ func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string) (string,
 
 func tail(out []byte, n int) string {
 	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
 }
 
 // copyTree copies src to dst following symlinks and skipping every .terraform.
