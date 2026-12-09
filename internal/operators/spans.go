@@ -17,7 +17,7 @@ type Span struct{ Start, End int }
 
 func parseBody(src []byte, filename string) (*hclsyntax.Body, error) {
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
-	if diags.HasErrors() {
+	if diags.HasErrors() || file == nil {
 		return nil, diags
 	}
 	body, ok := file.Body.(*hclsyntax.Body)
