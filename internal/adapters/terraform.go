@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	waitDelay = 10 * time.Second
 	// failing statuses of a test_run: a broken validation reports "error".
 	statusFail  = "fail"
 	statusError = "error"
@@ -34,7 +33,7 @@ func (t Terraform) grace() time.Duration {
 	if t.killAfter != 0 {
 		return t.killAfter
 	}
-	return waitDelay
+	return 10 * time.Second
 }
 
 // Run runs terraform in dir in its own process group with stdout and stderr
@@ -128,12 +127,17 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return code, out, stopped, ctxErr
 	}
+	return code, out, stopped, waitFailure(waitErr)
+}
+
+// waitFailure is the error of a failed Wait. A non-zero exit is not one, but
+// Process.Wait itself can fail (e.g. ECHILD).
+func waitFailure(waitErr error) error {
 	var exitErr *exec.ExitError
-	// Process.Wait itself can fail (e.g. ECHILD): that is not a non-zero exit.
-	if waitErr != nil && !errors.As(waitErr, &exitErr) {
-		return code, out, stopped, waitErr
+	if errors.As(waitErr, &exitErr) {
+		return nil
 	}
-	return code, out, stopped, nil
+	return waitErr
 }
 
 type jsonLine struct {

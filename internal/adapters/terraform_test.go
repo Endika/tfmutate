@@ -381,3 +381,54 @@ echo after`)
 		t.Fatalf("code=%d stopped=%v err=%v out=%q", code, stopped, err, out)
 	}
 }
+
+func TestWaitFailureIgnoresNonZeroExitOnly(t *testing.T) {
+	exitErr := exec.Command("sh", "-c", "exit 3").Run()
+	var ee *exec.ExitError
+	if !errors.As(exitErr, &ee) {
+		t.Fatalf("setup: %v is not an ExitError", exitErr)
+	}
+	other := errors.New("wait: no child processes")
+	if got := waitFailure(nil); got != nil {
+		t.Errorf("nil = %v", got)
+	}
+	if got := waitFailure(exitErr); got != nil {
+		t.Errorf("exit status 3 = %v, want nil", got)
+	}
+	if got := waitFailure(other); !errors.Is(got, other) {
+		t.Errorf("Wait failure = %v, want it reported", got)
+	}
+}
+
+func TestTerraformRunFailsWhenNoPipeCanBeCreated(t *testing.T) {
+	dir := t.TempDir()
+	var old syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &old); err != nil {
+		t.Skip(err)
+	}
+	low := syscall.Rlimit{Cur: 64, Max: old.Max}
+	if old.Cur < low.Cur {
+		t.Skip("descriptor limit already tiny")
+	}
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &low); err != nil {
+		t.Skip(err)
+	}
+	var held []*os.File
+	t.Cleanup(func() {
+		for _, f := range held {
+			_ = f.Close()
+		}
+		_ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &old)
+	})
+	for {
+		f, err := os.Open(os.DevNull)
+		if err != nil {
+			break
+		}
+		held = append(held, f)
+	}
+	code, out, stopped, err := Terraform{Bin: "terraform"}.RunUntil(context.Background(), dir, nil, "version")
+	if err == nil || code != -1 || out != nil || stopped {
+		t.Fatalf("code=%d out=%q stopped=%v err=%v, want -1, no output, an error", code, out, stopped, err)
+	}
+}
