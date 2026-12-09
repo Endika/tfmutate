@@ -90,7 +90,13 @@ func Load(path string) (Config, error) {
 	if diags.HasErrors() {
 		return Config{}, diagError(diags)
 	}
-	body := file.Body.(*hclsyntax.Body)
+	if file == nil {
+		return Config{}, fmt.Errorf("%s: cannot parse", path)
+	}
+	body, ok := file.Body.(*hclsyntax.Body)
+	if !ok {
+		return Config{}, fmt.Errorf("%s: unexpected body type %T", path, file.Body)
+	}
 	cfg := Config{Dir: filepath.Dir(abs)}
 	if len(body.Blocks) > 0 {
 		b := body.Blocks[0]
