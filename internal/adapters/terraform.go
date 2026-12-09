@@ -81,6 +81,7 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 		return -1, nil, false, startErr
 	}
 	pgid := cmd.Process.Pid
+	signalGroup := func(sig syscall.Signal) { _ = syscall.Kill(-pgid, sig) }
 
 	var (
 		buf       bytes.Buffer
@@ -97,8 +98,8 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 			if stop != nil && !wasStop.Load() && len(line) > 0 &&
 				stop(bytes.TrimSuffix(line, []byte("\n"))) {
 				wasStop.Store(true)
-				_ = syscall.Kill(-pgid, syscall.SIGTERM)
-				killTimer.Store(time.AfterFunc(grace, func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) }))
+				signalGroup(syscall.SIGTERM)
+				killTimer.Store(time.AfterFunc(grace, func() { signalGroup(syscall.SIGKILL) }))
 			}
 			if rerr != nil {
 				return
@@ -109,7 +110,7 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 	waitErr := cmd.Wait()
 	// Whatever happened, no member of the group may outlive the run: plugins
 	// can ignore SIGTERM or outlive terraform. ESRCH (nobody left) is harmless.
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	signalGroup(syscall.SIGKILL)
 	select {
 	case <-readDone: // EOF: every holder of the pipe is dead
 	case <-time.After(grace):
