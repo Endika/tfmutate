@@ -1,37 +1,42 @@
-name: ci
+name: CI
 
+# Local until a second Go repository exists; then it moves to Endika/.github as go-ci.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
-      - uses: golangci/golangci-lint-action@v8
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+          install-only: true
+      - run: make lint
 
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
-      - uses: hashicorp/setup-terraform@v3
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.15.9"
           terraform_wrapper: false
-      - run: go test -race ./...
+      - run: make test
 
   cross-compile:
     # Exactly the release matrix: a change that is not portable to every
@@ -42,10 +47,10 @@ jobs:
         goos: [linux, darwin]
         goarch: [amd64, arm64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version-file: go.mod
       - run: go build ./...
         env:
           CGO_ENABLED: "0"
@@ -53,17 +58,38 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
 
   mutation:
-    # Report-only: this job never fails on survivors. The bar is "no
-    # unexplained survivors", judged by a person reading the report.
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version: "1.27.4"
-      - uses: hashicorp/setup-terraform@v3
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.15.9"
           terraform_wrapper: false
       - run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
-      - run: make mutation
+      - env:
+          BASE: origin/${{ github.base_ref }}
+        run: make mutation BASE="$BASE"
+
+  dependency-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  all-green:
+    if: always()
+    needs: [lint, test, cross-compile, mutation, dependency-review]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: every required job must have succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
