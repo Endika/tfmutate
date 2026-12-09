@@ -115,18 +115,13 @@ func (k KillMatrix) Duplicates() [][]string {
 		if len(own) == 0 {
 			continue
 		}
-		found := false
-		for i, key := range keys {
-			if sameSet(key, own) {
-				groups[i] = append(groups[i], t)
-				found = true
-				break
-			}
-		}
-		if !found {
+		i := slices.IndexFunc(keys, func(key map[Mutant]struct{}) bool { return sameSet(key, own) })
+		if i < 0 {
 			keys = append(keys, own)
 			groups = append(groups, []string{t})
+			continue
 		}
+		groups[i] = append(groups[i], t)
 	}
 	var out [][]string
 	for _, g := range groups {
