@@ -47,11 +47,11 @@ func out(w io.Writer, s string)                 { _, _ = fmt.Fprint(w, s) }
 func run(argv []string, stdout, stderr io.Writer) int {
 	cfg, err := parseArgs(argv)
 	if errors.Is(err, flag.ErrHelp) {
-		out(stdout, usageText)
+		out(stdout, usageText())
 		return 0
 	}
 	if err != nil {
-		outf(stderr, "tfmutate: %v\n\n%s", err, usageText)
+		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
 		return 2
 	}
 	if cfg.Version {

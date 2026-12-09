@@ -383,7 +383,7 @@ func TestMergeFilePrecedence(t *testing.T) {
 		Operators: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: "2m",
 		SecurityAttributesExtra: []string{"x"}, Dir: "/base",
 	}
-	got := mergeFile(config{Timeout: defaultTimeout}, fc)
+	got := mergeFile(config{Timeout: defaultTimeout()}, fc)
 	if got.Timeout != 2*time.Minute || got.Equivalents != "/base/e.txt" ||
 		!reflect.DeepEqual(got.Operators, []string{"core"}) || got.TagPrefixes != &prefixes ||
 		!reflect.DeepEqual(got.SecurityAttributesExtra, []string{"x"}) {
