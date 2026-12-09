@@ -29,3 +29,7 @@ checksum:
 
 changelog:
   disable: true
+
+# release-please creates the GitHub release; goreleaser only attaches the archives.
+release:
+  mode: keep-existing
