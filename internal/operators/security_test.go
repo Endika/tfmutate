@@ -1,0 +1,125 @@
+package operators_test
+
+import (
+	"testing"
+
+	hclv2 "github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+
+	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/operators"
+)
+
+func assertParse(t *testing.T, ms []domain.Mutant) {
+	t.Helper()
+	for _, m := range ms {
+		if _, d := hclsyntax.ParseConfig([]byte(m.MutatedText), "m.tf", hclv2.InitialPos); d.HasErrors() {
+			t.Errorf("%s does not parse: %v\n%s", m.Description, d, m.MutatedText)
+		}
+	}
+}
+
+type want struct {
+	desc, text, source string
+	line               int
+}
+
+func check(t *testing.T, op domain.Operator, src string, wants []want) {
+	t.Helper()
+	ms := mutate(t, op, src)
+	assertParse(t, ms)
+	if len(ms) != len(wants) {
+		t.Fatalf("got %d mutants %v, want %d", len(ms), descriptions(ms), len(wants))
+	}
+	for i, w := range wants {
+		m := ms[i]
+		if m.Description != w.desc || m.MutatedText != w.text || m.SourceLine != w.source || m.Line != w.line || m.File != "main.tf" {
+			t.Errorf("mutant %d:\n got %+v\nwant %+v", i, m, w)
+		}
+	}
+}
+
+func TestSecurityFlip(t *testing.T) {
+	flip := operators.SecurityFlip{Attrs: []string{"encrypted", "force_destroy", "sensitive"}}
+	t.Run("both directions, sorted by offset", func(t *testing.T) {
+		src := "resource \"x\" \"y\" {\n  force_destroy = false\n  nested {\n    encrypted = true\n  }\n}\n"
+		check(t, flip, src, []want{
+			{"flip force_destroy", "resource \"x\" \"y\" {\n  force_destroy = true\n  nested {\n    encrypted = true\n  }\n}\n", "force_destroy = false", 2},
+			{"flip encrypted", "resource \"x\" \"y\" {\n  force_destroy = false\n  nested {\n    encrypted = false\n  }\n}\n", "encrypted = true", 4},
+		})
+	})
+	t.Run("sensitive in an output", func(t *testing.T) {
+		src := "output \"o\" {\n  value     = 1\n  sensitive = true\n}\n"
+		check(t, flip, src, []want{{"flip sensitive", "output \"o\" {\n  value     = 1\n  sensitive = false\n}\n", "sensitive = true", 3}})
+	})
+	t.Run("non literals and unlisted names are left alone", func(t *testing.T) {
+		src := "r \"a\" \"b\" {\n  encrypted     = var.encrypted\n  force_destroy = !true\n  sensitive     = \"true\"\n  other         = true\n}\n"
+		check(t, flip, src, nil)
+	})
+}
+
+func TestAttributeRemoval(t *testing.T) {
+	rm := operators.AttributeRemoval{Attrs: []string{"kms_master_key_id", "kms_key_id"}}
+	t.Run("nested block, whole line", func(t *testing.T) {
+		src := "resource \"x\" \"y\" {\n  rule {\n    apply {\n      kms_master_key_id = aws_kms_key.k.arn\n      sse_algorithm     = \"aws:kms\"\n    }\n  }\n}\n"
+		check(t, rm, src, []want{{"remove kms_master_key_id",
+			"resource \"x\" \"y\" {\n  rule {\n    apply {\n      sse_algorithm     = \"aws:kms\"\n    }\n  }\n}\n",
+			"kms_master_key_id = aws_kms_key.k.arn", 4}})
+	})
+	t.Run("multi-line value", func(t *testing.T) {
+		src := "a {\n  kms_key_id = join(\n    \"\",\n    [\"x\"],\n  )\n  b = 1\n}\n"
+		check(t, rm, src, []want{{"remove kms_key_id", "a {\n  b = 1\n}\n", "kms_key_id = join(", 2}})
+	})
+	t.Run("last line without newline", func(t *testing.T) {
+		check(t, rm, "a = 1\nkms_key_id = 2", []want{{"remove kms_key_id", "a = 1\n", "kms_key_id = 2", 2}})
+	})
+	t.Run("single-line block removes just the attribute", func(t *testing.T) {
+		src := "a {\n  b { kms_key_id = x }\n}\n"
+		check(t, rm, src, []want{{"remove kms_key_id", "a {\n  b {  }\n}\n", "b { kms_key_id = x }", 2}})
+	})
+	t.Run("trailing comment goes with the line", func(t *testing.T) {
+		src := "a {\n  kms_key_id = x # why\n}\n"
+		check(t, rm, src, []want{{"remove kms_key_id", "a {\n}\n", "kms_key_id = x # why", 2}})
+	})
+}
+
+func TestValueSwap(t *testing.T) {
+	kms := operators.ValueSwap{Attr: "sse_algorithm", From: "aws:kms", To: "AES256", Label: "sse_algorithm aws:kms -> AES256"}
+	t.Run("swaps the literal", func(t *testing.T) {
+		check(t, kms, "a {\n  sse_algorithm = \"aws:kms\"\n}\n", []want{{"sse_algorithm aws:kms -> AES256", "a {\n  sse_algorithm = \"AES256\"\n}\n", "sse_algorithm = \"aws:kms\"", 2}})
+	})
+	t.Run("a non-matching value does not hide a later match", func(t *testing.T) {
+		src := "a { sse_algorithm = var.alg }\nb { sse_algorithm = \"x${var.y}\" }\nc { sse_algorithm = \"AES256\" }\nd { sse_algorithm = \"aws:kms\" }\n"
+		check(t, kms, src, []want{{"sse_algorithm aws:kms -> AES256", "a { sse_algorithm = var.alg }\nb { sse_algorithm = \"x${var.y}\" }\nc { sse_algorithm = \"AES256\" }\nd { sse_algorithm = \"AES256\" }\n", "d { sse_algorithm = \"aws:kms\" }", 4}})
+	})
+	t.Run("AES256, other values, interpolations and other names are not mutated", func(t *testing.T) {
+		src := "a { sse_algorithm = \"AES256\" }\nb { sse_algorithm = \"aws:kms:dsse\" }\nc { sse_algorithm = \"aws:kms${var.x}\" }\nd { sse_algorithm = var.alg }\ne { other = \"aws:kms\" }\n"
+		check(t, kms, src, nil)
+	})
+}
+
+func TestSecurityGroupOrderAndExtra(t *testing.T) {
+	ops := operators.ForGroups([]operators.Group{operators.GroupSecurity}, operators.Options{SecurityAttributesExtra: []string{"my_flag", "encrypted"}})
+	src := "r \"a\" \"b\" {\n  my_flag = true\n  encrypted = false\n  kms_key_arn = x\n  sse_algorithm = \"aws:kms:dsse\"\n}\n"
+	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)}, ops)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertParse(t, ms)
+	got := descriptions(ms)
+	want := []string{"flip my_flag", "flip encrypted", "remove kms_key_arn", "sse_algorithm aws:kms:dsse -> AES256"}
+	if !eq(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if ms[3].MutatedText != "r \"a\" \"b\" {\n  my_flag = true\n  encrypted = false\n  kms_key_arn = x\n  sse_algorithm = \"AES256\"\n}\n" {
+		t.Errorf("%q", ms[3].MutatedText)
+	}
+}
+
+func TestSecurityOperatorsReportParseErrors(t *testing.T) {
+	for _, op := range operators.ForGroups([]operators.Group{operators.GroupSecurity}, operators.Options{}) {
+		if _, err := op.Mutate("bad.tf", []byte("x {")); err == nil {
+			t.Errorf("%T: want an error for invalid HCL", op)
+		}
+	}
+}

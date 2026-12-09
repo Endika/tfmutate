@@ -1,0 +1,279 @@
+// Package domain holds the pure model of Terraform mutation testing: value
+// objects, policies and the ports the application layer depends on. It performs
+// no I/O.
+package domain
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+)
+
+// Mutant is a single, deliberate change to one file of a module.
+type Mutant struct {
+	File        string
+	Line        int
+	Description string
+	SourceLine  string
+	MutatedText string
+}
+
+// Location returns "file:line".
+func (m Mutant) Location() string { return m.File + ":" + strconv.Itoa(m.Line) }
+
+// EquivalentMutant is a mutant declared as behaviour-preserving, identified by
+// its source text rather than its line number so that unrelated edits above it
+// do not invalidate the declaration.
+type EquivalentMutant struct {
+	Module, File, Description, SourceLine string
+}
+
+// EquivalentOf builds the declaration key for a mutant of the given module.
+func EquivalentOf(module string, m Mutant) EquivalentMutant {
+	return EquivalentMutant{
+		Module: module, File: m.File, Description: m.Description, SourceLine: m.SourceLine,
+	}
+}
+
+// Equivalents is a set of declared equivalent mutants.
+type Equivalents map[EquivalentMutant]struct{}
+
+// Replacement substitutes the text of one file of a module.
+type Replacement struct{ File, Text string }
+
+// TestRunResult is the outcome of running the whole suite once.
+type TestRunResult struct {
+	Passed, TimedOut bool
+	// Invalid: the suite failed without running any failing test and
+	// `terraform validate` rejects the mutated module, so the mutant is broken
+	// rather than detected.
+	Invalid      bool
+	FailingTests []string
+}
+
+// Outcome records whether the suite detected a mutant, and which tests did.
+// KilledBy is complete only when each test runs in isolation; otherwise it may
+// hold just the first failing test, or none if the suite failed before running
+// any test.
+type Outcome struct {
+	Mutant           Mutant
+	Killed, TimedOut bool
+	// Invalid mutants are neither killed nor survivors: Killed is false.
+	Invalid  bool
+	KilledBy []string
+	Cached   bool // the verdict came from the cache, nothing was run
+}
+
+// OutcomeFrom derives the outcome of a mutant from a suite run. A timeout
+// counts as a kill; an invalid mutant is no kill at all.
+func OutcomeFrom(m Mutant, r TestRunResult) Outcome {
+	if r.Invalid && !r.TimedOut {
+		return Outcome{Mutant: m, Invalid: true}
+	}
+	return Outcome{
+		Mutant: m, Killed: !r.Passed || r.TimedOut, TimedOut: r.TimedOut,
+		KilledBy: slices.Clone(r.FailingTests),
+	}
+}
+
+// KillMatrix records which tests detect which mutants. Findings are candidates
+// for review, not tests to delete: a test may protect behaviour that the
+// available operators never mutate.
+type KillMatrix struct {
+	Tests []string
+	Kills map[string]map[Mutant]struct{}
+}
+
+// BuildKillMatrix builds the matrix for tests from the outcomes' KilledBy.
+func BuildKillMatrix(tests []string, outcomes []Outcome) KillMatrix {
+	kills := make(map[string]map[Mutant]struct{}, len(tests))
+	for _, t := range tests {
+		kills[t] = map[Mutant]struct{}{}
+	}
+	for _, o := range outcomes {
+		if o.Invalid {
+			continue // a broken mutant says nothing about any test
+		}
+		for _, t := range o.KilledBy {
+			if kills[t] == nil {
+				kills[t] = map[Mutant]struct{}{}
+			}
+			kills[t][o.Mutant] = struct{}{}
+		}
+	}
+	return KillMatrix{Tests: slices.Clone(tests), Kills: kills}
+}
+
+// Duplicates returns groups of tests that detect exactly the same, non-empty
+// set of mutants, in order of first appearance in Tests.
+func (k KillMatrix) Duplicates() [][]string {
+	var groups [][]string
+	var keys []map[Mutant]struct{}
+	for _, t := range k.Tests {
+		own := k.Kills[t]
+		if len(own) == 0 {
+			continue
+		}
+		found := false
+		for i, key := range keys {
+			if sameSet(key, own) {
+				groups[i] = append(groups[i], t)
+				found = true
+				break
+			}
+		}
+		if !found {
+			keys = append(keys, own)
+			groups = append(groups, []string{t})
+		}
+	}
+	var out [][]string
+	for _, g := range groups {
+		if len(g) > 1 {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Subsumed returns (test, wider) pairs where the kills of test are a strict
+// subset of those of wider, the first such test in Tests order.
+func (k KillMatrix) Subsumed() [][2]string {
+	var pairs [][2]string
+	for _, t := range k.Tests {
+		own := k.Kills[t]
+		if len(own) == 0 {
+			continue
+		}
+		for _, other := range k.Tests {
+			if other != t && len(own) < len(k.Kills[other]) && subset(own, k.Kills[other]) {
+				pairs = append(pairs, [2]string{t, other})
+				break
+			}
+		}
+	}
+	return pairs
+}
+
+// WithoutKills returns the tests that detect no mutant.
+func (k KillMatrix) WithoutKills() []string {
+	var out []string
+	for _, t := range k.Tests {
+		if len(k.Kills[t]) == 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func subset(a, b map[Mutant]struct{}) bool {
+	for m := range a {
+		if _, ok := b[m]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func sameSet(a, b map[Mutant]struct{}) bool { return len(a) == len(b) && subset(a, b) }
+
+// Report is the result of mutation testing one module.
+type Report struct {
+	Module      string
+	Outcomes    []Outcome
+	Equivalents Equivalents
+	Tests       []string
+	Scope       string
+}
+
+// Killed returns the detected mutants, including those that timed out.
+func (r Report) Killed() []Outcome {
+	return r.filter(func(o Outcome) bool { return o.Killed && !o.Invalid })
+}
+
+// Invalid returns the mutants that do not pass `terraform validate`: broken,
+// not detected. They are ordered by file and line.
+func (r Report) Invalid() []Outcome {
+	return byLocation(r.filter(func(o Outcome) bool { return o.Invalid }))
+}
+
+// TimedOut returns the mutants whose run timed out, ordered by file and line.
+func (r Report) TimedOut() []Outcome {
+	return byLocation(r.filter(func(o Outcome) bool { return o.TimedOut }))
+}
+
+// Cached returns the mutants whose verdict came from the cache.
+func (r Report) Cached() []Outcome { return r.filter(func(o Outcome) bool { return o.Cached }) }
+
+// AcceptedEquivalents returns the undetected mutants declared as equivalent.
+func (r Report) AcceptedEquivalents() []Outcome {
+	return r.filter(func(o Outcome) bool { return !o.Killed && !o.Invalid && r.isEquivalent(o) })
+}
+
+// Survivors returns the undetected mutants not declared as equivalent, ordered
+// by file and line.
+func (r Report) Survivors() []Outcome {
+	return byLocation(r.filter(func(o Outcome) bool {
+		return !o.Killed && !o.Invalid && !r.isEquivalent(o)
+	}))
+}
+
+// byLocation orders outcomes by file and then line; mutants on the same line
+// keep the order in which they were generated.
+func byLocation(outcomes []Outcome) []Outcome {
+	slices.SortStableFunc(outcomes, func(a, b Outcome) int {
+		return cmp.Or(
+			cmp.Compare(a.Mutant.File, b.Mutant.File),
+			cmp.Compare(a.Mutant.Line, b.Mutant.Line),
+		)
+	})
+	return outcomes
+}
+
+// Passed reports whether no undeclared mutant survived.
+func (r Report) Passed() bool { return len(r.Survivors()) == 0 }
+
+// Matrix builds the kill matrix of the report.
+func (r Report) Matrix() KillMatrix { return BuildKillMatrix(r.Tests, r.Outcomes) }
+
+func (r Report) isEquivalent(o Outcome) bool {
+	_, ok := r.Equivalents[EquivalentOf(r.Module, o.Mutant)]
+	return ok
+}
+
+func (r Report) filter(keep func(Outcome) bool) []Outcome {
+	var out []Outcome
+	for _, o := range r.Outcomes {
+		if keep(o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// Operator produces mutants for one file's text.
+type Operator interface {
+	Mutate(file string, src []byte) ([]Mutant, error)
+}
+
+// TestRunner runs a module's test suite; a nil Replacement is the baseline.
+type TestRunner interface {
+	Run(ctx context.Context, r *Replacement) (TestRunResult, error)
+}
+
+// RunnerFactory creates independent runners so mutants can run in parallel.
+type RunnerFactory interface {
+	Create(ctx context.Context, module string, worker int) (TestRunner, error)
+}
+
+// ChangeDetector reports the lines changed since a reference; all is true when
+// the whole module must run.
+type ChangeDetector interface {
+	ChangedLines(module, since string) (lines map[string]map[int]bool, all bool, err error)
+}
+
+// EquivalentsRepository loads the declared equivalent mutants.
+type EquivalentsRepository interface {
+	Load() (Equivalents, error)
+}

@@ -1,0 +1,17 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - gocritic
+    - revive
+    - errorlint
+    - lll
+  settings:
+    lll:
+      line-length: 100
+  exclusions:
+    rules:
+      # Test fixtures hold long literals (HCL, expected output).
+      - path: _test\.go
+        linters:
+          - lll
