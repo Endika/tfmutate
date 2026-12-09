@@ -127,7 +127,7 @@ func (RegexBoundShift) Mutate(file string, src []byte) ([]domain.Mutant, error) 
 	var out []domain.Mutant
 	for _, c := range conds {
 		for _, t := range quoted {
-			if t.Start < c.Start || t.End > c.End {
+			if !c.contains(t.Start) {
 				continue
 			}
 			for _, m := range boundRe.FindAllSubmatchIndex(src[t.Start:t.End], -1) {

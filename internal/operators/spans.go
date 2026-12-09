@@ -15,6 +15,8 @@ import (
 // Span is a half-open range of byte offsets.
 type Span struct{ Start, End int }
 
+func (s Span) contains(offset int) bool { return offset >= s.Start && offset < s.End }
+
 func parseBody(src []byte, filename string) (*hclsyntax.Body, error) {
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
 	if diags.HasErrors() || file == nil {
@@ -173,7 +175,7 @@ func lex(src []byte, filename string, kinds ...hclsyntax.TokenType) []token {
 
 func insideAny(toks []token, offset int) bool {
 	for _, t := range toks {
-		if offset >= t.Start && offset < t.End {
+		if t.contains(offset) {
 			return true
 		}
 	}

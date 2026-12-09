@@ -27,7 +27,7 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 			fields[i] = strings.TrimSpace(fields[i])
 		}
 		source := fields[3]
-		if i := strings.LastIndex(source, "  # "); i >= 0 {
+		if i := strings.LastIndex(source, "  # "); i != -1 {
 			source = strings.TrimSpace(source[:i])
 		}
 		entries[domain.EquivalentMutant{
