@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const defaultTimeout = 10 * time.Minute
+func defaultTimeout() time.Duration { return 10 * time.Minute }
 
 // config is the parsed command line.
 type config struct {
@@ -39,7 +39,8 @@ type config struct {
 	SecurityAttributesExtra []string
 }
 
-const usageText = `usage: tfmutate [flags] module
+func usageText() string {
+	return `usage: tfmutate [flags] module
 
 Mutation testing for Terraform modules: applies small changes (mutants) to the
 .tf files and checks that ` + "`terraform test`" + ` detects every one. Operators come in
@@ -95,11 +96,12 @@ configuration file:
     timeout      = "10m"                     # Go duration
     security_attributes_extra = ["my_flag"]  # extra boolean attributes to flip
 `
+}
 
 // parseArgs parses argv (without the program name). Positionals and flags may
 // be interleaved. It returns flag.ErrHelp for -h/--help.
 func parseArgs(argv []string) (config, error) {
-	cfg := config{Jobs: 1, Timeout: defaultTimeout}
+	cfg := config{Jobs: 1, Timeout: defaultTimeout()}
 	fs := flag.NewFlagSet("tfmutate", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&cfg.Since, "since", "", "")
