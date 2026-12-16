@@ -150,14 +150,14 @@ func TestSubstringAttributeNameIsNotACondition(t *testing.T) {
 
 func TestBlockSpansAtAnyDepthOrderedByStart(t *testing.T) {
 	src := "resource \"a\" \"b\" {\n  lifecycle {\n\tprecondition {\n    condition = true\n  }\n  }\n}\nrun \"r\" {\n}\n"
-	spans, err := operators.BlockSpans([]byte(src), "m.tf", "precondition")
+	spans, err := operators.ScopedBlockSpans([]byte(src), "m.tf", "precondition", operators.Scope{})
 	if err != nil || len(spans) != 1 {
 		t.Fatalf("spans %v err %v", spans, err)
 	}
 	if got := src[spans[0].Start:spans[0].End]; !strings.HasPrefix(got, "\tprecondition {") || !strings.HasSuffix(got, "}") {
 		t.Fatalf("span text %q", got)
 	}
-	runs, _ := operators.BlockSpans([]byte(src), "m.tf", "run")
+	runs, _ := operators.ScopedBlockSpans([]byte(src), "m.tf", "run", operators.Scope{})
 	if len(runs) != 1 {
 		t.Fatalf("runs %v", runs)
 	}
@@ -265,7 +265,7 @@ func TestBlockRemovalKeywordsAndEdges(t *testing.T) {
 
 func TestSpansAreOrderedBySourcePosition(t *testing.T) {
 	src := "a {\n  validation {\n    condition = true\n  }\n}\nvalidation {\n  condition = true\n}\n"
-	blocks, err := operators.BlockSpans([]byte(src), "m.tf", "validation")
+	blocks, err := operators.ScopedBlockSpans([]byte(src), "m.tf", "validation", operators.Scope{})
 	if err != nil || len(blocks) != 2 || blocks[0].Start >= blocks[1].Start {
 		t.Fatalf("blocks %v err %v", blocks, err)
 	}

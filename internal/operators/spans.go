@@ -92,14 +92,9 @@ type Scope struct {
 	KeepLast bool
 }
 
-// BlockSpans returns every block of the given type at any depth, ordered by
-// Start. Start is the beginning of the block's line (leading spaces and tabs
-// included) and End is the offset just after the closing brace.
-func BlockSpans(src []byte, filename, blockType string) ([]Span, error) {
-	return ScopedBlockSpans(src, filename, blockType, Scope{})
-}
-
-// ScopedBlockSpans is BlockSpans limited to the blocks that match the scope.
+// ScopedBlockSpans returns every block of the given type that matches the
+// scope, ordered by Start. Start is the beginning of the block's line (leading
+// spaces and tabs included) and End is the offset just after the closing brace.
 func ScopedBlockSpans(src []byte, filename, blockType string, scope Scope) ([]Span, error) {
 	var spans []Span
 	err := walkFile(src, filename, func(at site) {

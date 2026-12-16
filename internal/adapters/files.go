@@ -7,16 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/Endika/tfmutate/internal/operators"
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
 const testSuffix = ".tftest.hcl"
-
-var runName = regexp.MustCompile(`^run\s+"([^"]+)"`)
 
 func normalizeNewlines(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
 
@@ -76,18 +74,28 @@ type runBlock struct {
 	Start, End int
 }
 
+// runBlocks returns the top-level run blocks of a test file, ordered by
+// offset. Start includes the blanks that indent the block's first line, so
+// cutting the block leaves no stray indentation behind.
 func runBlocks(src []byte, filename string) ([]runBlock, error) {
-	spans, err := operators.BlockSpans(src, filename, "run")
-	if err != nil {
-		return nil, err
+	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, diags
 	}
 	var blocks []runBlock
-	for _, s := range spans {
-		name := ""
-		if m := runName.FindSubmatch(bytes.TrimLeft(src[s.Start:s.End], " \t")); m != nil {
-			name = string(m[1])
+	for _, b := range file.Body.(*hclsyntax.Body).Blocks {
+		if b.Type != "run" {
+			continue
 		}
-		blocks = append(blocks, runBlock{name, s.Start, s.End})
+		start := b.Range().Start.Byte
+		for start > 0 && (src[start-1] == ' ' || src[start-1] == '\t') {
+			start--
+		}
+		name := ""
+		if len(b.Labels) > 0 {
+			name = b.Labels[0]
+		}
+		blocks = append(blocks, runBlock{name, start, b.Range().End.Byte})
 	}
 	return blocks, nil
 }
