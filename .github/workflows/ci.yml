@@ -76,6 +76,38 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: make mutation BASE="$BASE"
 
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.15.9"
+          terraform_wrapper: false
+      - id: tfmutate
+        uses: ./
+        with:
+          modules: examples/basic
+          args: --no-cache --equivalents examples/equivalents.txt
+      - name: the action reports a clean run and a valid JSON file
+        env:
+          EXIT_CODE: ${{ steps.tfmutate.outputs.exit-code }}
+          JSON: ${{ steps.tfmutate.outputs.json }}
+        run: |
+          test "$EXIT_CODE" = 0
+          jq -e . "$JSON" > /dev/null
+
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          home="$(mktemp -d)"
+          HOME="$home" sh install.sh
+          "$home/.local/bin/tfmutate" --version
+
   dependency-review:
     runs-on: ubuntu-latest
     steps:
@@ -86,7 +118,7 @@ jobs:
 
   all-green:
     if: always()
-    needs: [lint, test, cross-compile, mutation, dependency-review]
+    needs: [lint, test, cross-compile, mutation, action, install, dependency-review]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

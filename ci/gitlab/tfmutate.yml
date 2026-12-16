@@ -1,0 +1,40 @@
+# Include from a tagged raw URL and extend the hidden job:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/Endika/tfmutate/v1/ci/gitlab/tfmutate.yml
+#   mutation:
+#     extends: .tfmutate
+#     variables:
+#       TFMUTATE_MODULES: modules/a modules/b
+#
+# TFMUTATE_MODULES and TFMUTATE_ARGS are split on whitespace on purpose, so a
+# path or flag containing a space is not supported.
+.tfmutate:
+  image:
+    name: hashicorp/terraform:$TERRAFORM_VERSION
+    entrypoint: [""]
+  variables:
+    TERRAFORM_VERSION: "1.15.9"
+    TFMUTATE_VERSION: "1.2.0" # x-release-please-version
+    TFMUTATE_MODULES: "."
+    TFMUTATE_ARGS: ""
+    TFMUTATE_JOBS: "1"
+    GIT_DEPTH: "0"
+  script:
+    - wget -q -O /tmp/tfmutate-install.sh "https://raw.githubusercontent.com/Endika/tfmutate/v$TFMUTATE_VERSION/install.sh"
+    - sh /tmp/tfmutate-install.sh "$TFMUTATE_VERSION" /usr/local/bin
+    - |
+      since=""
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        since="--since $CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      fi
+      # shellcheck disable=SC2086
+      tfmutate -q -j "$TFMUTATE_JOBS" $since \
+        --report junit=tfmutate-junit.xml --report gitlab=gl-code-quality-report.json \
+        $TFMUTATE_ARGS $TFMUTATE_MODULES
+  artifacts:
+    when: always
+    reports:
+      junit: tfmutate-junit.xml
+      codequality: gl-code-quality-report.json

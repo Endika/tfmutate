@@ -23,9 +23,20 @@ mymodule: 7/9 mutants killed
   SURVIVED    variables.tf:30  remove validation
 ```
 
-No Go? Download the binary for Linux or macOS (amd64 or arm64) from the
-[releases page](https://github.com/Endika/tfmutate/releases) and check it
-against `checksums.txt`. On Windows, use WSL.
+No Go? Download [`install.sh`](install.sh) from a release tag, read it, and run
+it: it fetches the binary for Linux or macOS (amd64 or arm64), verifies it
+against the release's `checksums.txt` and installs it.
+
+<!-- x-release-please-start-version -->
+```sh
+wget -O install.sh https://raw.githubusercontent.com/Endika/tfmutate/v1.2.0/install.sh
+sh install.sh 1.2.0 "$HOME/.local/bin"
+```
+<!-- x-release-please-end -->
+
+`terraform` must be on `PATH`: it is not bundled. The archives are also on the
+[releases page](https://github.com/Endika/tfmutate/releases). On Windows, use
+WSL.
 
 To try it from a clone of this repository, run the bundled example. It needs
 no providers:
@@ -87,7 +98,11 @@ Paths in the reports are relative to the working directory, so run
 `tfmutate` from the repository root. In `json`, `killed` does not include the
 timed-out mutants, which have their own count and the status `timeout`.
 
-GitHub Actions (`--since` needs the history, hence `fetch-depth: 0`):
+GitHub Actions: the packaged action installs a verified binary, annotates
+survivors on the pull request and writes the job summary. It needs the history
+(`fetch-depth: 0`) and Terraform on the runner, so run `actions/checkout` and
+`hashicorp/setup-terraform` first. On pull requests it mutates only the lines
+changed against the base branch.
 
 ```yaml
 permissions:
@@ -98,32 +113,55 @@ steps:
     with:
       fetch-depth: 0
   - uses: hashicorp/setup-terraform@v4
-  - run: |
-      tfmutate --since "origin/$GITHUB_BASE_REF" -q --report sarif=tfmutate.sarif \
-        --report markdown=tfmutate.md --report github=- path/to/module || status=$?
-      cat tfmutate.md >> "$GITHUB_STEP_SUMMARY"
-      exit "${status:-0}"
+    with:
+      terraform_wrapper: false
+  - id: tfmutate
+    uses: Endika/tfmutate@v1
+    with:
+      modules: modules/network modules/db
+      jobs: 4
+      sarif: tfmutate.sarif
   - uses: github/codeql-action/upload-sarif@v4
     if: ${{ !cancelled() }}
     with:
       sarif_file: tfmutate.sarif
 ```
 
-GitLab CI, in merge request pipelines:
+| Input | Default | Meaning |
+|-------|---------|---------|
+| `modules` | `.` | modules, separated by whitespace |
+| `recursive` | `false` | find modules below those directories (`-r`) |
+| `since` | pull request base | git ref; empty on other events means every line |
+| `jobs` | `1` | mutants run at once |
+| `args` | | extra flags, e.g. `--no-cache --operators security` |
+| `version` | the action's own | tfmutate version to install |
+| `annotations` | `true` | GitHub annotations for survivors |
+| `step-summary` | `true` | markdown summary in the job summary |
+| `sarif` | | path to write a SARIF report |
+| `json` | `$RUNNER_TEMP/tfmutate.json` | path of the JSON report |
+
+Outputs: `exit-code`, `json` and `sarif`. The step fails with tfmutate's exit
+code. Pin a release (`@v1.2.0`) or a commit instead of `@v1` if you want
+updates to be explicit.
+
+GitLab CI: include the template from a tag and extend its hidden job. It runs
+in the `hashicorp/terraform` image, mutates only the merge request's changes
+and publishes the JUnit and Code Quality reports.
 
 ```yaml
+include:
+  - remote: https://raw.githubusercontent.com/Endika/tfmutate/v1/ci/gitlab/tfmutate.yml
+
 mutation:
-  script:
-    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-    - tfmutate --since "$CI_MERGE_REQUEST_DIFF_BASE_SHA" -q
-        --report junit=tfmutate-junit.xml --report gitlab=gl-code-quality-report.json
-        path/to/module
-  artifacts:
-    when: always
-    reports:
-      junit: tfmutate-junit.xml
-      codequality: gl-code-quality-report.json
+  extends: .tfmutate
+  variables:
+    TFMUTATE_MODULES: modules/network modules/db
+    TFMUTATE_JOBS: "4"
 ```
+
+`TERRAFORM_VERSION`, `TFMUTATE_VERSION`, `TFMUTATE_MODULES`, `TFMUTATE_ARGS`
+and `TFMUTATE_JOBS` are the variables. `TFMUTATE_MODULES` and `TFMUTATE_ARGS`
+are split on whitespace.
 
 ## What it mutates
 
