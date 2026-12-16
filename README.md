@@ -52,6 +52,64 @@ It exits `1` when a mutant survives, so the job fails.
 | `2` | usage or config error, no `tests/`, or the unmutated tests already fail |
 | `128+N` | interrupted by signal `N` (`130` for Ctrl-C) |
 
+### CI reports
+
+`--report FORMAT=PATH` also writes a machine-readable report when the run
+completes (exit `0` or `1`). Repeat it for several formats; `-` as the path
+prints to stdout after the text report. The text report and the exit codes do
+not change.
+
+| Format | Content |
+|--------|---------|
+| `json` | `passed` and a `modules` list; each module has scope, counts, every mutant with its status, and with `--matrix` the test findings |
+| `junit` | JUnit XML, a `<testsuites>` root with one suite per module: survivors are failures, equivalent, invalid and timed-out mutants are skipped |
+| `gitlab` | GitLab Code Quality: survivors are `major`, timeouts `minor` |
+| `sarif` | SARIF 2.1.0 for GitHub code scanning: survivors are errors, timeouts warnings |
+| `github` | GitHub Actions annotations (`::error file=...,line=...::`) |
+| `markdown` | short summary to append to `$GITHUB_STEP_SUMMARY` or post on a merge request |
+
+Paths in the reports are relative to the working directory, so run
+`tfmutate` from the repository root. In `json`, `killed` does not include the
+timed-out mutants, which have their own count and the status `timeout`.
+
+GitHub Actions (`--since` needs the history, hence `fetch-depth: 0`):
+
+```yaml
+permissions:
+  contents: read
+  security-events: write # upload-sarif
+steps:
+  - uses: actions/checkout@v7
+    with:
+      fetch-depth: 0
+  - uses: hashicorp/setup-terraform@v4
+  - run: |
+      tfmutate --since "origin/$GITHUB_BASE_REF" -q --report sarif=tfmutate.sarif \
+        --report markdown=tfmutate.md --report github=- path/to/module || status=$?
+      cat tfmutate.md >> "$GITHUB_STEP_SUMMARY"
+      exit "${status:-0}"
+  - uses: github/codeql-action/upload-sarif@v4
+    if: ${{ !cancelled() }}
+    with:
+      sarif_file: tfmutate.sarif
+```
+
+GitLab CI, in merge request pipelines:
+
+```yaml
+mutation:
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - tfmutate --since "$CI_MERGE_REQUEST_DIFF_BASE_SHA" -q
+        --report junit=tfmutate-junit.xml --report gitlab=gl-code-quality-report.json
+        path/to/module
+  artifacts:
+    when: always
+    reports:
+      junit: tfmutate-junit.xml
+      codequality: gl-code-quality-report.json
+```
+
 ## What it mutates
 
 Operators come in groups. Pick groups with `--operators` (default `core`;
@@ -169,6 +227,7 @@ tfmutate [flags] module
 | `--equivalents FILE` | declared equivalent mutants |
 | `--timeout DUR` | limit per `terraform test` run (default `10m`, `0` for none) |
 | `--matrix` | also report duplicate, subsumed and never-killing tests (slower) |
+| `--report FORMAT=PATH` | also write a `json`, `junit`, `gitlab`, `sarif`, `github` or `markdown` report; repeatable, `-` is stdout |
 | `--list` | print the mutants as JSON lines without running terraform |
 | `--no-cache`, `--cache DIR` | skip the verdict cache, or move it |
 | `-q`, `--quiet` | no progress lines |
