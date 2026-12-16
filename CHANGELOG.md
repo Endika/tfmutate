@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/Endika/tfmutate/compare/v1.0.1...v1.0.2) (2026-12-16)
+
+
+### Performance Improvements
+
+* **app:** let a free worker take the next pending mutant ([b3f92d0](https://github.com/Endika/tfmutate/commit/b3f92d02e091336a96eacdfc36013a9e11d12d2e))
+
 ## [1.0.1](https://github.com/Endika/tfmutate/compare/v1.0.0...v1.0.1) (2026-12-16)
 
 
