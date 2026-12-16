@@ -22,6 +22,19 @@ type Mutant struct {
 // Location returns "file:line".
 func (m Mutant) Location() string { return m.File + ":" + strconv.Itoa(m.Line) }
 
+// MutantID identifies a mutant within a run. Descriptions are unique per line
+// (repeats get a " #n" suffix), so the mutated text adds nothing to it.
+type MutantID struct {
+	File        string
+	Line        int
+	Description string
+}
+
+// ID returns the identity of the mutant.
+func (m Mutant) ID() MutantID {
+	return MutantID{File: m.File, Line: m.Line, Description: m.Description}
+}
+
 // EquivalentMutant is a mutant declared as behaviour-preserving, identified by
 // its source text rather than its line number so that unrelated edits above it
 // do not invalidate the declaration.
@@ -89,14 +102,14 @@ func OutcomeFrom(m Mutant, r TestRunResult) Outcome {
 // available operators never mutate.
 type KillMatrix struct {
 	Tests []TestID
-	Kills map[TestID]map[Mutant]struct{}
+	Kills map[TestID]map[MutantID]struct{}
 }
 
 // BuildKillMatrix builds the matrix for tests from the outcomes' KilledBy.
 func BuildKillMatrix(tests []TestID, outcomes []Outcome) KillMatrix {
-	kills := make(map[TestID]map[Mutant]struct{}, len(tests))
+	kills := make(map[TestID]map[MutantID]struct{}, len(tests))
 	for _, t := range tests {
-		kills[t] = map[Mutant]struct{}{}
+		kills[t] = map[MutantID]struct{}{}
 	}
 	for _, o := range outcomes {
 		if o.Invalid {
@@ -104,9 +117,9 @@ func BuildKillMatrix(tests []TestID, outcomes []Outcome) KillMatrix {
 		}
 		for _, t := range o.KilledBy {
 			if kills[t] == nil {
-				kills[t] = map[Mutant]struct{}{}
+				kills[t] = map[MutantID]struct{}{}
 			}
-			kills[t][o.Mutant] = struct{}{}
+			kills[t][o.Mutant.ID()] = struct{}{}
 		}
 	}
 	return KillMatrix{Tests: slices.Clone(tests), Kills: kills}
@@ -116,13 +129,13 @@ func BuildKillMatrix(tests []TestID, outcomes []Outcome) KillMatrix {
 // set of mutants, in order of first appearance in Tests.
 func (k KillMatrix) Duplicates() [][]TestID {
 	var groups [][]TestID
-	var keys []map[Mutant]struct{}
+	var keys []map[MutantID]struct{}
 	for _, t := range k.Tests {
 		own := k.Kills[t]
 		if len(own) == 0 {
 			continue
 		}
-		i := slices.IndexFunc(keys, func(key map[Mutant]struct{}) bool { return sameSet(key, own) })
+		i := slices.IndexFunc(keys, func(key map[MutantID]struct{}) bool { return sameSet(key, own) })
 		if i < 0 {
 			keys = append(keys, own)
 			groups = append(groups, []TestID{t})
@@ -169,7 +182,7 @@ func (k KillMatrix) WithoutKills() []TestID {
 	return out
 }
 
-func subset(a, b map[Mutant]struct{}) bool {
+func subset(a, b map[MutantID]struct{}) bool {
 	for m := range a {
 		if _, ok := b[m]; !ok {
 			return false
@@ -178,7 +191,7 @@ func subset(a, b map[Mutant]struct{}) bool {
 	return true
 }
 
-func sameSet(a, b map[Mutant]struct{}) bool { return len(a) == len(b) && subset(a, b) }
+func sameSet(a, b map[MutantID]struct{}) bool { return len(a) == len(b) && subset(a, b) }
 
 // Report is the result of mutation testing one module.
 type Report struct {

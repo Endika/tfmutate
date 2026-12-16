@@ -88,7 +88,7 @@ func TestKillMatrix(t *testing.T) {
 
 	t.Run("killer missing from Tests holds its kills", func(t *testing.T) {
 		k := BuildKillMatrix([]TestID{"a"}, []Outcome{killedBy(1, "ghost")})
-		if _, ok := k.Kills["ghost"][mutant(1)]; !ok {
+		if _, ok := k.Kills["ghost"][mutant(1).ID()]; !ok {
 			t.Errorf("Kills[ghost] = %v, want mutant 1", k.Kills["ghost"])
 		}
 	})
