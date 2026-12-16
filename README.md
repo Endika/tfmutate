@@ -62,6 +62,7 @@ Pick groups with `--operators` (default `core`; `all` for every group):
 | `security` | security-related booleans flipped, KMS keys removed, `sse_algorithm` swapped |
 | `tags` | tag-map entries and prefixed tag keys removed |
 | `contract` | `postcondition`, `check` and `assert` blocks removed; `nullable` flipped |
+| `logic` | ternary results swapped, comparison and boolean operators swapped outside conditions, `depends_on` removed, `ignore_changes` elements dropped |
 
 A mutant that breaks `terraform validate` is reported as `INVALID` and counts
 as neither killed nor survived.

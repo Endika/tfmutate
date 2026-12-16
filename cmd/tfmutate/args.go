@@ -83,8 +83,8 @@ flags:
                       .tfmutate.hcl; none if neither is given; "" forces none)
   --timeout DUR       limit per terraform test run, 0 for none (default: the "timeout"
                       setting of .tfmutate.hcl, else 10m)
-  --operators LIST    operator groups, comma-separated: core, security, tags, contract, or all
-                      (default: the "operators" setting of .tfmutate.hcl, else core)
+  --operators LIST    operator groups, comma-separated: core, security, tags, contract, logic,
+                      or all (default: the "operators" setting of .tfmutate.hcl, else core)
   --cache DIR         verdict cache directory (default: the user cache directory + /tfmutate);
                       the cache key covers the module directory and the local ./ or ../
                       module sources it calls, wherever they live
@@ -100,7 +100,7 @@ configuration file:
   project settings (the nearest file wins; files are not merged). Every field
   is optional and an explicit flag wins over it:
 
-    operators    = ["core"]                  # operator groups: core, security, tags, contract, all
+    operators    = ["core"]                  # groups: core, security, tags, contract, logic, all
     tag_prefixes = ["org:"]                  # omitted: detected; []: no prefix rule
     equivalents  = "mutation-equivalents.txt"  # relative to the file itself
     timeout      = "10m"                     # Go duration

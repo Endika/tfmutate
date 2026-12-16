@@ -283,14 +283,14 @@ func TestParseGroups(t *testing.T) {
 		wantErr string
 	}{
 		{"core", []operators.Group{operators.GroupCore}, ""},
-		{"all", []operators.Group{operators.GroupCore, operators.GroupSecurity, operators.GroupTags, operators.GroupContract}, ""},
+		{"all", []operators.Group{operators.GroupCore, operators.GroupSecurity, operators.GroupTags, operators.GroupContract, operators.GroupLogic}, ""},
 		{"core,tags", []operators.Group{operators.GroupCore, operators.GroupTags}, ""},
 		{" tags , core,tags", []operators.Group{operators.GroupTags, operators.GroupCore}, ""},
-		{"core,all", []operators.Group{operators.GroupCore, operators.GroupSecurity, operators.GroupTags, operators.GroupContract}, ""},
-		{"bad", nil, `unknown operator group "bad" (valid: core, security, tags, contract, all)`},
+		{"core,all", []operators.Group{operators.GroupCore, operators.GroupSecurity, operators.GroupTags, operators.GroupContract, operators.GroupLogic}, ""},
+		{"bad", nil, `unknown operator group "bad" (valid: core, security, tags, contract, logic, all)`},
 		{"all,bad", nil, `unknown operator group "bad"`},
 		{"core,", nil, `unknown operator group ""`},
-		{"", nil, `operators must not be empty (valid: core, security, tags, contract, all)`},
+		{"", nil, `operators must not be empty (valid: core, security, tags, contract, logic, all)`},
 		{"  ", nil, `operators must not be empty`},
 	}
 	for _, tc := range tests {

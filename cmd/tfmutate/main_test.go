@@ -753,7 +753,7 @@ func TestRunOperatorsGroups(t *testing.T) {
 	} {
 		writeAt(t, filepath.Join(module, ".tfmutate.hcl"), tc.file)
 		code, got, e := list(tc.args...)
-		if code != 2 || got != "" || !strings.Contains(e, "core, security, tags, contract, all") {
+		if code != 2 || got != "" || !strings.Contains(e, "core, security, tags, contract, logic, all") {
 			t.Errorf("%s: code %d, out %q, err %q", tc.name, code, got, e)
 		}
 	}
@@ -768,7 +768,7 @@ func TestRunEmptyOperatorsInFileIsAnError(t *testing.T) {
 		writeAt(t, cfgPath, src)
 		var out, errOut strings.Builder
 		code := run([]string{"--list", "-q", module}, &out, &errOut)
-		if code != 2 || !strings.Contains(errOut.String(), cfgPath) || !strings.Contains(errOut.String(), "core, security, tags, contract, all") || !strings.Contains(errOut.String(), wantMsg) {
+		if code != 2 || !strings.Contains(errOut.String(), cfgPath) || !strings.Contains(errOut.String(), "core, security, tags, contract, logic, all") || !strings.Contains(errOut.String(), wantMsg) {
 			t.Errorf("%s: code %d, err %q", name, code, errOut.String())
 		}
 	}
@@ -1061,6 +1061,55 @@ operator "flip_bool" { enabled = true }
 	}
 }
 
+func TestRunLogicGroup(t *testing.T) {
+	module := func(cfg string) string {
+		m := operatorModule(t, cfg)
+		writeAt(t, filepath.Join(m, "l.tf"), "locals {\n  n = var.a ? 1 : 2\n  o = var.a == var.b\n}\n"+
+			"resource \"r\" \"y\" {\n  depends_on = [r.x]\n  lifecycle {\n    ignore_changes = [tags]\n  }\n}\n")
+		return m
+	}
+	logic := []string{"ternary swap var.a", "== -> !=", "remove depends_on", "ignore_changes remove tags"}
+	count := func(got []string, d string) int {
+		n := 0
+		for _, g := range got {
+			if g == d {
+				n++
+			}
+		}
+		return n
+	}
+	got := listDescriptions(t, module(""), "--operators", "logic")
+	if !slices.Equal(got, logic) {
+		t.Errorf("--operators logic: %q, want %q", got, logic)
+	}
+	for _, g := range [][]string{listDescriptions(t, module("")), listDescriptions(t, module(""), "--operators", "core,security,tags,contract")} {
+		if slices.Contains(g, logic[0]) || slices.Contains(g, logic[2]) || slices.Contains(g, logic[3]) {
+			t.Errorf("logic runs without its group: %q", g)
+		}
+		// Core mutates only the condition, so the one == outside it is logic's.
+		if count(g, "== -> !=") != 1 {
+			t.Errorf("core output: %q", g)
+		}
+	}
+	var listed, errOut strings.Builder
+	if code := run([]string{"--list-operators", module("")}, &listed, &errOut); code != 0 ||
+		!strings.Contains(listed.String(), "ternary_swap logic D inactive\n") {
+		t.Errorf("default --list-operators: %q %q", listed.String(), errOut.String())
+	}
+	all := listDescriptions(t, module(""), "--operators", "all")
+	if count(all, "== -> !=") != 2 || !slices.Contains(all, logic[0]) {
+		t.Errorf("all: %q", all)
+	}
+	off := listDescriptions(t, module("operator \"ternary_swap\" { enabled = false }\n"), "--operators", "logic")
+	if !slices.Equal(off, logic[1:]) {
+		t.Errorf("ternary_swap disabled: %q", off)
+	}
+	on := listDescriptions(t, module("operator \"ternary_swap\" { enabled = true }\n"))
+	if !slices.Contains(on, logic[0]) || slices.Contains(on, logic[2]) {
+		t.Errorf("ternary_swap enabled alone: %q", on)
+	}
+}
+
 func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
 	// Every O operator of the catalog prints O; none is active without its block.
 	module := operatorModule(t, "")
@@ -1083,6 +1132,10 @@ func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
 		if !strings.Contains(out.String(), name+" security O inactive\n") {
 			t.Errorf("%s is not listed as an inactive O operator: %q", name, out.String())
 		}
+	}
+	// The logic operators are D inside a group that is selected here.
+	if !strings.Contains(out.String(), "ternary_swap logic D active\n") {
+		t.Errorf("ternary_swap is not listed as an active D operator: %q", out.String())
 	}
 	for _, name := range []string{"flip_variable_default", "remove_optional_default", "loosen_type"} {
 		if !strings.Contains(out.String(), name+" contract O inactive\n") {
