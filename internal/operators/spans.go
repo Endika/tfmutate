@@ -1,4 +1,5 @@
-// Package operators generates mutants of HCL files. The hclsyntax AST only
+// Package operators holds the domain services that generate mutants of HCL
+// files: pure functions of the source text, with no I/O. The hclsyntax AST only
 // locates positions; every mutation is a byte edit on the original text.
 package operators
 
