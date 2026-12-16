@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Endika/tfmutate/internal/domain"
 	"github.com/Endika/tfmutate/internal/operators"
@@ -208,17 +209,19 @@ func (s Service) runPending(ctx context.Context, b batch, runners []domain.TestR
 		errOnce  sync.Once
 		firstErr error
 	)
-	workers := len(runners)
-	// One lane per worker: each workspace evaluates its mutants sequentially.
-	for n, runner := range runners {
+	// Each workspace evaluates one mutant at a time and takes the next pending
+	// one when it is free, so a slow mutant never holds back a queue.
+	var next atomic.Int64
+	for _, runner := range runners {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for k := n; k < len(b.pending); k += workers {
-				i := b.pending[k]
-				if runCtx.Err() != nil {
+			for {
+				k := int(next.Add(1)) - 1
+				if k >= len(b.pending) || runCtx.Err() != nil {
 					return
 				}
+				i := b.pending[k]
 				res, err := runner.Run(runCtx,
 					&domain.Replacement{File: b.mutants[i].File, Text: b.mutants[i].MutatedText})
 				if err != nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Endika/tfmutate/internal/app"
 	"github.com/Endika/tfmutate/internal/domain"
@@ -185,15 +186,45 @@ func equalReports(a, b domain.Report) bool {
 	return len(a.Equivalents) == len(b.Equivalents)
 }
 
-func TestDistributesMutantsRoundRobinAcrossWorkers(t *testing.T) {
+func TestAFreeWorkerTakesTheNextPendingMutant(t *testing.T) {
+	// Worker 0 is stuck on its first mutant until worker 1 has run the other
+	// two: with a fixed split of the mutants per worker that never happens.
+	freed := make(chan struct{})
 	r := newRunners()
-	if _, err := svc(hcl, r, fakeChanges{}).Run(context.Background(), "mod", app.Options{Jobs: 2}); err != nil {
+	r.setup = func(worker int, fr *fakeRunner) {
+		switch worker {
+		case 0:
+			fr.onRun = func(context.Context, *domain.Replacement) error {
+				select {
+				case <-freed:
+					return nil
+				case <-time.After(5 * time.Second):
+					return errors.New("worker 0 was never freed")
+				}
+			}
+		case 1:
+			ran := 0
+			fr.onRun = func(context.Context, *domain.Replacement) error {
+				if ran++; ran == 2 {
+					close(freed)
+				}
+				return nil
+			}
+		}
+	}
+	rep, err := svc(hcl, r, fakeChanges{}).Run(context.Background(), "mod", app.Options{Jobs: 2})
+	if err != nil {
 		t.Fatal(err)
 	}
-	ms := mutantsOf(t, hcl)
 	l0, l1 := r.made[0].runs, r.made[1].runs
-	if len(l0) != 2 || l0[0] != ms[0].MutatedText || l0[1] != ms[2].MutatedText || len(l1) != 1 || l1[0] != ms[1].MutatedText {
+	if len(l0) != 1 || len(l1) != 2 || len(rep.Outcomes) != 3 {
 		t.Fatalf("lanes: %q and %q", l0, l1)
+	}
+	ran := slices.Concat(l0, l1)
+	for _, m := range mutantsOf(t, hcl) {
+		if !slices.Contains(ran, m.MutatedText) {
+			t.Errorf("mutant %s never ran", m.Description)
+		}
 	}
 	if len(r.creates) != 2 || r.creates[0] != 0 || r.creates[1] != 1 {
 		t.Fatalf("creates in order: %v", r.creates)
