@@ -140,7 +140,7 @@ func resolveInvocation(argv []string, stdout, stderr io.Writer) (
 		writeOperatorList(stdout, groups, cfg.OperatorOverrides)
 		return inv, 0, true
 	}
-	prefixes, auto, err := resolveTagPrefixes(cfg, module, groups, moduleReaders())
+	prefixes, auto, err := resolveTagPrefixes(cfg, module, groups)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
@@ -188,11 +188,6 @@ func cancelOnSignal(ctx context.Context, cancel context.CancelFunc) (*atomic.Int
 	return &received, func() { signal.Stop(sigs) }
 }
 
-// moduleReaders is the part of the service that only reads a module.
-func moduleReaders() app.Service {
-	return app.Service{ReadFiles: adapters.ReadModuleFiles, ReadTests: adapters.ReadModuleTests}
-}
-
 // newService wires the adapters. The verdict cache is only opened when the
 // run will use it, not for --list.
 func newService(inv invocation, scratch string,
@@ -206,12 +201,13 @@ func newService(inv invocation, scratch string,
 	if err != nil {
 		return app.Service{}, nil, err
 	}
-	service := moduleReaders()
-	service.Operators = ops
-	service.Runners = factory
-	service.Changes = adapters.GitChangeDetector{}
-	service.Equivalents = adapters.EquivalentsFile{Path: inv.equivalents}
-	service.ListTests = adapters.ListTests
+	service := app.Service{
+		Operators:   ops,
+		Runners:     factory,
+		Changes:     adapters.GitChangeDetector{},
+		Equivalents: adapters.EquivalentsFile{Path: inv.equivalents},
+		Source:      adapters.ModuleDir{},
+	}
 	if !cfg.List {
 		if cache := openCache(cfg, stderr); cache != nil {
 			service.Cache = &app.Cache{
@@ -324,14 +320,14 @@ func writeOperatorList(
 // "tag_prefixes" list of .tfmutate.hcl (an empty list means no prefix rule),
 // else the prefixes detected from the module (auto is then true). Nothing is
 // read when the tags group is not selected.
-func resolveTagPrefixes(cfg config, module string, groups []operators.Group,
-	reader app.Service) (prefixes []string, auto bool, err error) {
+func resolveTagPrefixes(cfg config, module string,
+	groups []operators.Group) (prefixes []string, auto bool, err error) {
 	if !slices.Contains(groups, operators.GroupTags) {
 		return nil, false, nil
 	}
 	if cfg.TagPrefixes != nil {
 		return *cfg.TagPrefixes, false, nil
 	}
-	prefixes, err = reader.DetectTagPrefixes(module)
+	prefixes, err = app.Service{Source: adapters.ModuleDir{}}.DetectTagPrefixes(module)
 	return prefixes, true, err
 }

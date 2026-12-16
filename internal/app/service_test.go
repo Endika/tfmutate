@@ -108,6 +108,17 @@ type equivalents struct {
 
 func (e equivalents) Load() (domain.Equivalents, error) { return e.set, e.err }
 
+// source is an in-memory module.
+type source struct {
+	files, tests               map[string][]byte
+	ids                        []string
+	filesErr, testsErr, idsErr error
+}
+
+func (s source) Files(string) (map[string][]byte, error) { return s.files, s.filesErr }
+func (s source) Tests(string) (map[string][]byte, error) { return s.tests, s.testsErr }
+func (s source) TestIDs(string) ([]string, error)        { return s.ids, s.idsErr }
+
 func swap() domain.Operator {
 	return operators.TokenSwap{Pattern: regexp.MustCompile(` == `), Replacement: " != ", Label: "== -> !="}
 }
@@ -118,8 +129,7 @@ func svc(text string, r domain.RunnerFactory, c domain.ChangeDetector) app.Servi
 		Runners:     r,
 		Changes:     c,
 		Equivalents: equivalents{},
-		ReadFiles:   func(string) (map[string][]byte, error) { return map[string][]byte{"main.tf": []byte(text)}, nil },
-		ListTests:   func(string) ([]string, error) { return []string{"t::kills"}, nil },
+		Source:      source{files: map[string][]byte{"main.tf": []byte(text)}, ids: []string{"t::kills"}},
 	}
 }
 
@@ -428,8 +438,10 @@ func TestCancelledContextReturnsCtxErr(t *testing.T) {
 func TestDependencyErrorsAreReturned(t *testing.T) {
 	boom := errors.New("boom")
 	cases := map[string]func(*app.Service){
-		"read":  func(s *app.Service) { s.ReadFiles = func(string) (map[string][]byte, error) { return nil, boom } },
-		"tests": func(s *app.Service) { s.ListTests = func(string) ([]string, error) { return nil, boom } },
+		"read": func(s *app.Service) { s.Source = source{filesErr: boom} },
+		"tests": func(s *app.Service) {
+			s.Source = source{files: map[string][]byte{"main.tf": []byte(hcl)}, idsErr: boom}
+		},
 		"equiv": func(s *app.Service) { s.Equivalents = equivalents{err: boom} },
 		"since": func(s *app.Service) { s.Changes = fakeChanges{err: boom} },
 	}
@@ -450,13 +462,11 @@ func TestSelectPropagatesGenerationError(t *testing.T) {
 
 func svcFiles(files map[string]string, c domain.ChangeDetector) app.Service {
 	s := svc("", newRunners(), c)
-	s.ReadFiles = func(string) (map[string][]byte, error) {
-		out := map[string][]byte{}
-		for k, v := range files {
-			out[k] = []byte(v)
-		}
-		return out, nil
+	out := map[string][]byte{}
+	for k, v := range files {
+		out[k] = []byte(v)
 	}
+	s.Source = source{files: out, ids: []string{"t::kills"}}
 	return s
 }
 

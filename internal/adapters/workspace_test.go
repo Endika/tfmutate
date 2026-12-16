@@ -265,7 +265,7 @@ func TestRealTerraformOnFixtureModule(t *testing.T) {
 	if err != nil || !base.Passed {
 		t.Fatalf("baseline %+v %v", base, err)
 	}
-	files, err := ReadModuleFiles(module)
+	files, err := ModuleDir{}.Files(module)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestRealTerraformBrokenConfigIsInvalid(t *testing.T) {
 	if base, err := r.Run(context.Background(), nil); err != nil || !base.Passed {
 		t.Fatalf("baseline %+v %v", base, err)
 	}
-	files, err := ReadModuleFiles(module)
+	files, err := ModuleDir{}.Files(module)
 	if err != nil {
 		t.Fatal(err)
 	}

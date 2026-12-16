@@ -27,8 +27,11 @@ func readNormalized(path string) ([]byte, error) {
 	return normalizeNewlines(b), nil
 }
 
-// ReadModuleFiles returns {file name: text} of the module's top-level .tf files.
-func ReadModuleFiles(module string) (map[string][]byte, error) {
+// ModuleDir reads a module from its directory on disk.
+type ModuleDir struct{}
+
+// Files returns {file name: text} of the module's top-level .tf files.
+func (ModuleDir) Files(module string) (map[string][]byte, error) {
 	paths, err := filepath.Glob(filepath.Join(module, "*.tf"))
 	if err != nil {
 		return nil, err
@@ -36,8 +39,8 @@ func ReadModuleFiles(module string) (map[string][]byte, error) {
 	return readAll(paths)
 }
 
-// ReadModuleTests returns {file name: text} of the module's tests/*.tftest.hcl files.
-func ReadModuleTests(module string) (map[string][]byte, error) {
+// Tests returns {file name: text} of the module's tests/*.tftest.hcl files.
+func (ModuleDir) Tests(module string) (map[string][]byte, error) {
 	paths, err := testFiles(filepath.Join(module, "tests"))
 	if err != nil {
 		return nil, err
@@ -100,8 +103,8 @@ func runBlocks(src []byte, filename string) ([]runBlock, error) {
 	return blocks, nil
 }
 
-// ListTests returns the test identifiers "<file stem>::<run name>".
-func ListTests(module string) ([]string, error) {
+// TestIDs returns the test identifiers "<file stem>::<run name>".
+func (ModuleDir) TestIDs(module string) ([]string, error) {
 	paths, err := testFiles(filepath.Join(module, "tests"))
 	if err != nil {
 		return nil, err
