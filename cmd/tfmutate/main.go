@@ -141,7 +141,6 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 
-	// cfg.Matrix feeds both Isolate (runner) and Options.Matrix (cache key): keep them equal.
 	factory := &adapters.RunnerFactory{
 		ScratchRoot: scratch, Isolate: cfg.Matrix, Timeout: cfg.Timeout, Terraform: adapters.Terraform{},
 	}
@@ -168,7 +167,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	opts := app.Options{Since: cfg.Since, Files: cfg.Files, Jobs: cfg.Jobs, Matrix: cfg.Matrix}
+	opts := app.Options{Since: cfg.Since, Files: cfg.Files, Jobs: cfg.Jobs}
 	var stderrMu sync.Mutex // progress and warnings come from worker goroutines
 	opts.OnWarning = func(err error) {
 		stderrMu.Lock()
