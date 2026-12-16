@@ -128,3 +128,115 @@ func TestSecurityOperatorsReportParseErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestValueSwapObjectKeys(t *testing.T) {
+	swap := operators.ValueSwap{Swaps: []operators.Swap{{Attr: "Effect", From: "Deny", To: "Allow"}}}
+	t.Run("jsonencode object, quoted key and nesting", func(t *testing.T) {
+		src := "r \"a\" \"b\" {\n  policy = jsonencode({\n    Statement = [{\n      Effect = \"Deny\"\n      \"Effect\" = \"Deny\"\n      Other = \"Deny\"\n    }]\n  })\n}\n"
+		check(t, swap, src, []want{
+			{"Effect Deny -> Allow", "r \"a\" \"b\" {\n  policy = jsonencode({\n    Statement = [{\n      Effect = \"Allow\"\n      \"Effect\" = \"Deny\"\n      Other = \"Deny\"\n    }]\n  })\n}\n", "Effect = \"Deny\"", 4},
+			{"Effect Deny -> Allow", "r \"a\" \"b\" {\n  policy = jsonencode({\n    Statement = [{\n      Effect = \"Deny\"\n      \"Effect\" = \"Allow\"\n      Other = \"Deny\"\n    }]\n  })\n}\n", "\"Effect\" = \"Deny\"", 5},
+		})
+	})
+	t.Run("other values and computed keys are left alone", func(t *testing.T) {
+		src := "a = { Effect = \"Allow\", (var.k) = \"Deny\", Effect2 = \"Deny\" }\nb = { Effect = var.e }\n"
+		check(t, swap, src, nil)
+	})
+	t.Run("an attribute with the same name still swaps", func(t *testing.T) {
+		src := "a {\n  Effect = \"Deny\"\n}\n"
+		check(t, swap, src, []want{{"Effect Deny -> Allow", "a {\n  Effect = \"Allow\"\n}\n", "Effect = \"Deny\"", 2}})
+	})
+}
+
+func TestOpenCIDR(t *testing.T) {
+	op := operators.OpenCIDR{Attrs: []string{"cidr_blocks", "ipv6_cidr_blocks"}}
+	t.Run("tuple elements and string values", func(t *testing.T) {
+		src := "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n"
+		check(t, op, src, []want{
+			{"cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"0.0.0.0/0\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]", 2},
+			{"cidr_blocks 192.168.1.5 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"0.0.0.0/0\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]", 2},
+			{"ipv6_cidr_blocks 2001:db8::/32 -> ::/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"::/0\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "ipv6_cidr_blocks = [\"2001:db8::/32\"]", 3},
+			{"cidr_blocks 172.16.0.0/12 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"0.0.0.0/0\"\n}\n", "cidr_blocks = \"172.16.0.0/12\"", 6},
+		})
+	})
+	t.Run("an element that is skipped does not hide a later one", func(t *testing.T) {
+		src := "a {\n  cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"10.0.0.0/8\"]\n}\n"
+		check(t, op, src, []want{{"cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0",
+			"a {\n  cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"0.0.0.0/0\"]\n}\n",
+			"cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"10.0.0.0/8\"]", 2}})
+	})
+	t.Run("already open, interpolated, commented, invalid and unlisted are not mutated", func(t *testing.T) {
+		src := "a {\n  cidr_blocks      = [\"0.0.0.0/0\", \"${var.net}/16\", var.cidr, \"not a cidr\", \"\"]\n  ipv6_cidr_blocks = [\"::/0\", \"::0/0\"]\n  # cidr_blocks = [\"10.0.0.0/8\"]\n  other = [\"10.0.0.0/8\"]\n  cidr_blocks_x = \"10.0.0.0/8\"\n}\n"
+		check(t, op, src, nil)
+	})
+}
+
+func TestOptInSecurityOperators(t *testing.T) {
+	const src = "resource \"aws_db_instance\" \"d\" {\n  multi_az = false\n  encrypted = true\n}\n" +
+		"data \"aws_iam_policy_document\" \"p\" {\n  statement {\n    effect = \"Deny\"\n  }\n}\n" +
+		"resource \"aws_security_group\" \"s\" {\n  cidr_blocks = [\"10.0.0.0/8\"]\n}\n" +
+		"resource \"aws_instance\" \"i\" {\n  metadata_options {\n    http_tokens = \"required\"\n  }\n}\n"
+	gen := func(groups []operators.Group, ov map[string]operators.Override) []string {
+		t.Helper()
+		ops, err := operators.Resolve(groups, ov, operators.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)}, ops)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertParse(t, ms)
+		return descriptions(ms)
+	}
+	sec := []operators.Group{operators.GroupSecurity}
+	t.Run("a selected group does not turn them on", func(t *testing.T) {
+		if got := gen(sec, nil); !eq(got, []string{"flip encrypted"}) {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("enabled true turns each on without the group", func(t *testing.T) {
+		on := map[string]operators.Override{
+			"flip_bool_extended": {Enabled: ptr(true)},
+			"aws_value_swap":     {Enabled: ptr(true)},
+			"open_cidr":          {Enabled: ptr(true)},
+		}
+		want := []string{"flip multi_az", "effect Deny -> Allow", "http_tokens required -> optional", "cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0"}
+		if got := gen(nil, on); !eq(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+	t.Run("flip_bool_extended does not repeat a flip_bool mutant", func(t *testing.T) {
+		ov := map[string]operators.Override{"flip_bool_extended": {Enabled: ptr(true),
+			Extra: map[string][]string{"attributes": {"encrypted"}}}}
+		got := gen(sec, ov)
+		if !eq(got, []string{"flip encrypted", "flip multi_az"}) {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("lists are configurable", func(t *testing.T) {
+		ov := map[string]operators.Override{
+			"aws_value_swap": {Enabled: ptr(true), Swaps: &[]operators.Swap{{Attr: "effect", From: "Deny", To: "Nope"}}},
+			"open_cidr":      {Enabled: ptr(true), Lists: map[string][]string{"attributes": {}}},
+		}
+		if got := gen(nil, ov); !eq(got, []string{"effect Deny -> Nope"}) {
+			t.Fatalf("got %q", got)
+		}
+		ov = map[string]operators.Override{
+			"aws_value_swap": {Enabled: ptr(true), SwapsExtra: []operators.Swap{{Attr: "multi_az", From: "x", To: "y"}}},
+		}
+		if got := gen(nil, ov); !eq(got, []string{"effect Deny -> Allow", "http_tokens required -> optional"}) {
+			t.Fatalf("got %q", got)
+		}
+		src2 := "r {\n  source_ranges = [\"10.0.0.0/8\"]\n}\n"
+		ops, err := operators.Resolve(nil, map[string]operators.Override{"open_cidr": {
+			Enabled: ptr(true), Extra: map[string][]string{"attributes": {"source_ranges"}}}}, operators.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src2)}, ops)
+		if err != nil || len(ms) != 1 || ms[0].Description != "source_ranges 10.0.0.0/8 -> 0.0.0.0/0" {
+			t.Fatalf("%v %v", ms, err)
+		}
+	})
+}

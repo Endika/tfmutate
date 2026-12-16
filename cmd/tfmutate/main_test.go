@@ -1068,11 +1068,48 @@ func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
 	if code := run([]string{"--list-operators", "--operators", "all", module}, &out, &errOut); code != 0 {
 		t.Fatal(errOut.String())
 	}
+	optIn := 0
 	for i, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		spec := operators.Catalog()[i]
+		if !spec.OnByDefault {
+			optIn++
+		}
 		kind := map[bool]string{true: "D", false: "O"}[spec.OnByDefault]
 		if f := strings.Fields(line); len(f) != 4 || f[2] != kind || f[3] != map[bool]string{true: "active", false: "inactive"}[spec.OnByDefault] {
 			t.Errorf("line %q for %+v", line, spec.Name)
+		}
+	}
+	for _, name := range []string{"flip_bool_extended", "aws_value_swap", "open_cidr"} {
+		if !strings.Contains(out.String(), name+" security O inactive\n") {
+			t.Errorf("%s is not listed as an inactive O operator: %q", name, out.String())
+		}
+	}
+	if optIn < 3 {
+		t.Errorf("only %d opt-in operators listed", optIn)
+	}
+}
+
+func TestRunOptInSecurityOperators(t *testing.T) {
+	cfgFree := func(cfg string) string {
+		module := operatorModule(t, cfg)
+		writeAt(t, filepath.Join(module, "s.tf"), "resource \"aws_db_instance\" \"d\" {\n  multi_az = false\n  cidr_blocks = [\"10.0.0.0/8\"]\n  effect = \"Deny\"\n}\n")
+		return module
+	}
+	optIn := []string{"flip multi_az", "cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0", "effect Deny -> Allow"}
+	got := listDescriptions(t, cfgFree(""), "--operators", "security")
+	for _, d := range optIn {
+		if slices.Contains(got, d) {
+			t.Errorf("%q runs without its block: %q", d, got)
+		}
+	}
+	got = listDescriptions(t, cfgFree(`
+operator "flip_bool_extended" { enabled = true }
+operator "aws_value_swap" { enabled = true }
+operator "open_cidr" { enabled = true }
+`))
+	for _, d := range optIn {
+		if !slices.Contains(got, d) {
+			t.Errorf("%q missing with its block enabled: %q", d, got)
 		}
 	}
 }
