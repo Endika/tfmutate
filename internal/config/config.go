@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,12 +30,8 @@ type Config struct {
 	// Groups is the "operators" attribute: the operator groups to run. It
 	// distinguishes absent (nil: default) from an explicit empty list.
 	Groups []string
-	// OperatorOverrides holds the operator "<name>" blocks by operator name. The
-	// deprecated security_attributes_extra is already folded into flip_bool.
+	// OperatorOverrides holds the operator "<name>" blocks by operator name.
 	OperatorOverrides map[string]operators.Override
-	// DeprecatedSecurityAttributesExtra reports that the file used the obsolete
-	// security_attributes_extra, so the caller can warn about it.
-	DeprecatedSecurityAttributesExtra bool
 	// TagPrefixes distinguishes absent (nil: detect automatically) from an
 	// explicit empty list (no prefix rule).
 	TagPrefixes *[]string
@@ -113,7 +108,6 @@ func Load(path string) (Config, error) {
 	}
 	cfg := Config{Dir: filepath.Dir(abs), OperatorOverrides: map[string]operators.Override{}}
 	seen := map[string]hcl.Range{} // operator name -> its first block
-	var alias []string
 	// Source order, so the first error reported is the first one in the file.
 	items := make([]item, 0, len(body.Attributes)+len(body.Blocks))
 	for _, a := range body.Attributes {
@@ -125,7 +119,7 @@ func Load(path string) (Config, error) {
 	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.start, b.start) })
 	for _, it := range items {
 		if it.attr != nil {
-			if err := parseTopAttr(&cfg, &alias, it.attr); err != nil {
+			if err := parseTopAttr(&cfg, it.attr); err != nil {
 				return Config{}, err
 			}
 			continue
@@ -140,9 +134,6 @@ func Load(path string) (Config, error) {
 		}
 		seen[name] = it.block.TypeRange
 		cfg.OperatorOverrides[name] = o
-	}
-	if cfg.DeprecatedSecurityAttributesExtra {
-		foldDeprecatedAlias(&cfg, alias)
 	}
 	return cfg, nil
 }
@@ -164,9 +155,8 @@ func readLimited(path string) ([]byte, error) {
 	return src, nil
 }
 
-// parseTopAttr reads one top-level attribute into cfg. The values of the
-// deprecated security_attributes_extra go to alias, to be folded in afterwards.
-func parseTopAttr(cfg *Config, alias *[]string, attr *hclsyntax.Attribute) error {
+// parseTopAttr reads one top-level attribute into cfg.
+func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 	if !slices.Contains(topAttrs, attr.Name) {
 		return fmt.Errorf("%s: unknown field %q", pos(attr.NameRange), attr.Name)
 	}
@@ -194,9 +184,6 @@ func parseTopAttr(cfg *Config, alias *[]string, attr *hclsyntax.Attribute) error
 			}
 			cfg.TagPrefixes = &v
 		}
-	case "security_attributes_extra":
-		d = gohcl.DecodeExpression(attr.Expr, nil, alias)
-		cfg.DeprecatedSecurityAttributesExtra = true
 	case "equivalents":
 		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Equivalents)
 	case "timeout":
@@ -217,22 +204,7 @@ func parseTopAttr(cfg *Config, alias *[]string, attr *hclsyntax.Attribute) error
 }
 
 // topAttrs are the attributes accepted at the top level of the file.
-var topAttrs = []string{
-	"operators", "tag_prefixes", "security_attributes_extra", "equivalents", "timeout",
-}
-
-// foldDeprecatedAlias adds the values of security_attributes_extra to the
-// flip_bool override. Duplicates are dropped when the operators are resolved,
-// and the alias never changes whether flip_bool is enabled.
-func foldDeprecatedAlias(cfg *Config, alias []string) {
-	o := cfg.OperatorOverrides["flip_bool"]
-	o.Extra = maps.Clone(o.Extra)
-	if o.Extra == nil {
-		o.Extra = map[string][]string{}
-	}
-	o.Extra["attributes"] = append(slices.Clone(o.Extra["attributes"]), alias...)
-	cfg.OperatorOverrides["flip_bool"] = o
-}
+var topAttrs = []string{"operators", "tag_prefixes", "equivalents", "timeout"}
 
 // literalOnly rejects every expression that is not a plain literal: a string,
 // number or bool (null is rejected), or a list or object made of them. References, function
