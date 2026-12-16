@@ -254,3 +254,29 @@ func topLevelBlockAttributes(src []byte, filename string,
 		return at.depth == 1 && slices.Contains(blockTypes, at.parentType())
 	})
 }
+
+// elementRemovalRange widens an object or tuple element to what must go with
+// it: the comma that follows and the blanks after that comma. When the element
+// is then alone on its line(s), the whole line goes, trailing comment included.
+func elementRemovalRange(src []byte, s Span) (start, end int) {
+	// An element is always followed by the closing delimiter of its object or
+	// tuple, so these scans stop before the end of src.
+	end = s.End
+	j := end
+	for src[j] == ' ' || src[j] == '\t' {
+		j++
+	}
+	comma := src[j] == ','
+	if comma {
+		end = j + 1
+	}
+	if from, to, ok := wholeLines(src, s.Start, end); ok {
+		return from, to
+	}
+	if comma {
+		for src[end] == ' ' || src[end] == '\t' {
+			end++
+		}
+	}
+	return s.Start, end
+}

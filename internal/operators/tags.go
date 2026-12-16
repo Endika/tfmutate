@@ -1,8 +1,9 @@
 package operators
 
 import (
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -113,7 +114,7 @@ func DetectTagPrefixes(files, tests map[string][]byte) []string {
 	}
 	type objectsFunc func(src []byte, root *hclsyntax.Body) []*hclsyntax.ObjectConsExpr
 	collect := func(sources map[string][]byte, objects objectsFunc) {
-		for _, name := range sortedNames(sources) {
+		for _, name := range slices.Sorted(maps.Keys(sources)) {
 			src := sources[name]
 			root, err := parseBody(src, name)
 			if err != nil {
@@ -136,7 +137,7 @@ func DetectTagPrefixes(files, tests map[string][]byte) []string {
 	for p := range found {
 		prefixes = append(prefixes, p)
 	}
-	sort.Strings(prefixes)
+	slices.Sort(prefixes)
 	return prefixes
 }
 
@@ -241,41 +242,6 @@ func stringLiteral(e hclsyntax.Expression) (string, bool) {
 		return "", false
 	}
 	return v.AsString(), true
-}
-
-// elementRemovalRange widens an object or tuple element to what must go with
-// it: the comma that follows and the blanks after that comma. When the element
-// is then alone on its line(s), the whole line goes, trailing comment included.
-func elementRemovalRange(src []byte, s Span) (start, end int) {
-	// An element is always followed by the closing delimiter of its object or
-	// tuple, so these scans stop before the end of src.
-	end = s.End
-	j := end
-	for src[j] == ' ' || src[j] == '\t' {
-		j++
-	}
-	comma := src[j] == ','
-	if comma {
-		end = j + 1
-	}
-	if from, to, ok := wholeLines(src, s.Start, end); ok {
-		return from, to
-	}
-	if comma {
-		for src[end] == ' ' || src[end] == '\t' {
-			end++
-		}
-	}
-	return s.Start, end
-}
-
-func sortedNames(m map[string][]byte) []string {
-	names := make([]string, 0, len(m))
-	for n := range m {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // tagSpecs returns the tags group of the catalog.
