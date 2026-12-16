@@ -113,7 +113,7 @@ func runRefs(body *hclsyntax.Body) []string {
 		if !ok || t.Traversal.RootName() != "run" || len(t.Traversal) < 2 {
 			return nil
 		}
-		if step, ok := t.Traversal[1].(hcl.TraverseAttr); ok && !slices.Contains(refs, step.Name) {
+		if step, ok := t.Traversal[1].(hcl.TraverseAttr); ok {
 			refs = append(refs, step.Name)
 		}
 		return nil
