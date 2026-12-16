@@ -170,7 +170,8 @@ func failedRun(line []byte) (id domain.TestID, status string, ok bool) {
 		return "", "", false
 	}
 	stem := strings.TrimSuffix(path.Base(r.Path), testSuffix)
-	stem, _, _ = strings.Cut(stem, isolatedSeparator)
+	// Only the suffix IsolateRuns added: the file's own name may contain "__".
+	stem = strings.TrimSuffix(stem, isolatedSeparator+r.Run)
 	return domain.NewTestID(stem, r.Run), r.Status, true
 }
 

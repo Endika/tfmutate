@@ -198,3 +198,12 @@ func TestParseEquivalentsCutsAtSpacedPipes(t *testing.T) {
 		}
 	}
 }
+
+func TestParseTestJSONKeepsDoubleUnderscoreOfTheFileName(t *testing.T) {
+	out := `{"type":"test_run","test_run":{"path":"tests/s3__bucket__rejects_zero.tftest.hcl","run":"rejects_zero","progress":"complete","status":"fail"}}` + "\n" +
+		`{"type":"test_run","test_run":{"path":"tests/s3__bucket.tftest.hcl","run":"plain","progress":"complete","status":"fail"}}`
+	want := []domain.TestID{"s3__bucket::plain", "s3__bucket::rejects_zero"}
+	if got := ParseTestJSON([]byte(out)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

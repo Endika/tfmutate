@@ -77,6 +77,8 @@ func testFiles(dir string) ([]string, error) {
 type runBlock struct {
 	Name       string
 	Start, End int
+	// Refs are the names of the runs this one reads through run.<name>.
+	Refs []string
 }
 
 // runBlocks returns the top-level run blocks of a test file, ordered by offset.
@@ -98,9 +100,25 @@ func runBlocks(src []byte, filename string) ([]runBlock, error) {
 		if len(b.Labels) > 0 {
 			name = b.Labels[0]
 		}
-		blocks = append(blocks, runBlock{name, b.Range().Start.Byte, b.Range().End.Byte})
+		blocks = append(blocks, runBlock{name, b.Range().Start.Byte, b.Range().End.Byte, runRefs(b.Body)})
 	}
 	return blocks, nil
+}
+
+// runRefs returns the names of the runs a run body references as run.<name>.
+func runRefs(body *hclsyntax.Body) []string {
+	var refs []string
+	_ = hclsyntax.VisitAll(body, func(n hclsyntax.Node) hcl.Diagnostics {
+		t, ok := n.(*hclsyntax.ScopeTraversalExpr)
+		if !ok || t.Traversal.RootName() != "run" || len(t.Traversal) < 2 {
+			return nil
+		}
+		if step, ok := t.Traversal[1].(hcl.TraverseAttr); ok && !slices.Contains(refs, step.Name) {
+			refs = append(refs, step.Name)
+		}
+		return nil
+	})
+	return refs
 }
 
 // TestIDs returns the test identifiers "<file stem>::<run name>".
