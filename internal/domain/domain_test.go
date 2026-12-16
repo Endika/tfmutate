@@ -307,3 +307,9 @@ func TestOrderingByLocationIsStable(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestNewTestIDJoinsFileStemAndRunName(t *testing.T) {
+	if got := NewTestID("naming", "rejects_empty"); got != "naming::rejects_empty" {
+		t.Fatalf("got %q", got)
+	}
+}
