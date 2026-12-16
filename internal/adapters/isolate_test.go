@@ -112,7 +112,7 @@ func isolatedText(t *testing.T, src, name string) string {
 
 func TestIsolateRunsKeepsRunsReferencedDirectlyAndTransitively(t *testing.T) {
 	src := "run \"a\" {\n  variables { n = 1 }\n}\n\n" +
-		"run \"b\" {\n  variables { n = run.a.out }\n}\n\n" +
+		"run \"b\" {\n  variables { n = run.a }\n}\n\n" +
 		"run \"c\" {\n  assert {\n    condition = run.b.out == 1\n    error_message = \"x\"\n  }\n}\n\n" +
 		"run \"d\" {\n}\n"
 	got := isolatedText(t, src, "c__c.tftest.hcl")
