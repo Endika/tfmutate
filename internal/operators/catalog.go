@@ -217,6 +217,16 @@ func (s Spec) settings(o Override, opts Options) Settings {
 	return set
 }
 
+// Active reports whether the operator runs: its override sets Enabled to true,
+// or its group is selected, it is a default operator and the override does not
+// set Enabled to false.
+func (s Spec) Active(groups []Group, o Override) bool {
+	if o.Enabled != nil {
+		return *o.Enabled
+	}
+	return s.OnByDefault && slices.Contains(groups, s.Group)
+}
+
 // Resolve returns the operators to run, in catalog order. An operator runs when
 // its override sets Enabled to true, or when its group is selected, it is a
 // default operator and its override does not set Enabled to false. An override
@@ -232,11 +242,7 @@ func Resolve(
 	var ops []domain.Operator
 	for _, s := range Catalog() {
 		o := overrides[s.Name]
-		on := s.OnByDefault && slices.Contains(groups, s.Group)
-		if o.Enabled != nil {
-			on = *o.Enabled
-		}
-		if on {
+		if s.Active(groups, o) {
 			ops = append(ops, s.Build(s.settings(o, opts)))
 		}
 	}

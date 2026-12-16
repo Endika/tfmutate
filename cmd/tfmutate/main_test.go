@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	tfconfig "github.com/Endika/tfmutate/internal/config"
 	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 func mutantAt(file string, line int, desc string) domain.Mutant {
@@ -379,14 +381,17 @@ func TestRunInvalidConfigFileIsErrorWithLine(t *testing.T) {
 
 func TestMergeFilePrecedence(t *testing.T) {
 	prefixes := []string{"p:"}
+	enabled := true
 	fc := tfconfig.Config{
-		Operators: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: "2m",
-		SecurityAttributesExtra: []string{"x"}, Dir: "/base",
+		Groups: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: "2m",
+		OperatorOverrides:                 map[string]operators.Override{"flip_bool": {Enabled: &enabled}},
+		DeprecatedSecurityAttributesExtra: true, Dir: "/base",
 	}
 	got := mergeFile(config{Timeout: defaultTimeout()}, fc)
 	if got.Timeout != 2*time.Minute || got.Equivalents != "/base/e.txt" ||
-		!reflect.DeepEqual(got.Operators, []string{"core"}) || got.TagPrefixes != &prefixes ||
-		!reflect.DeepEqual(got.SecurityAttributesExtra, []string{"x"}) {
+		!reflect.DeepEqual(got.Groups, []string{"core"}) || got.TagPrefixes != &prefixes ||
+		!reflect.DeepEqual(got.OperatorOverrides, fc.OperatorOverrides) ||
+		!got.DeprecatedSecurityAttributesExtra {
 		t.Errorf("file values not applied: %+v", got)
 	}
 	got = mergeFile(config{Timeout: 5 * time.Second, TimeoutSet: true, Equivalents: "flag.txt", EquivalentsSet: true}, fc)
@@ -912,5 +917,178 @@ func TestRenderSortsSurvivedInvalidAndTimeoutByFileThenLine(t *testing.T) {
 		"  TIMEOUT     a.tf:15  t0\n  TIMEOUT     a.tf:120  t1\n  TIMEOUT     c.tf:9  t2"
 	if got := render(r, false); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// operatorModule is a module with a validation, a security resource and a
+// contract-free body, to tell the operators apart in --list.
+func operatorModule(t *testing.T, cfg string) string {
+	t.Helper()
+	module := t.TempDir()
+	writeAt(t, filepath.Join(module, "v.tf"), "variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n"+
+		"resource \"r\" \"x\" {\n  encrypted = true\n  my_flag = true\n}\n")
+	if cfg != "" {
+		writeAt(t, filepath.Join(module, ".tfmutate.hcl"), cfg)
+	}
+	return module
+}
+
+func listDescriptions(t *testing.T, module string, args ...string) []string {
+	t.Helper()
+	var out, errOut strings.Builder
+	if code := run(append(append([]string{"--list", "-q"}, args...), module), &out, &errOut); code != 0 {
+		t.Fatalf("code %d, err %q", code, errOut.String())
+	}
+	var got []string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var m struct{ Description string }
+		if line == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, m.Description)
+	}
+	return got
+}
+
+func TestRunOperatorBlocks(t *testing.T) {
+	t.Run("without blocks only core runs", func(t *testing.T) {
+		got := listDescriptions(t, operatorModule(t, ""))
+		if !reflect.DeepEqual(got, []string{"remove validation", "== -> !="}) {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("a block turns a core operator off and another outside the group on", func(t *testing.T) {
+		got := listDescriptions(t, operatorModule(t, `
+operator "remove_validation" { enabled = false }
+operator "flip_bool" { enabled = true }
+`))
+		if !reflect.DeepEqual(got, []string{"== -> !=", "flip encrypted"}) {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("an empty list leaves the operator with no values", func(t *testing.T) {
+		got := listDescriptions(t, operatorModule(t, `
+operator "flip_bool" {
+  enabled    = true
+  attributes = []
+}
+`))
+		if !reflect.DeepEqual(got, []string{"remove validation", "== -> !="}) {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("a list replaces and an extra list adds", func(t *testing.T) {
+		got := listDescriptions(t, operatorModule(t, `
+operator "flip_bool" {
+  enabled          = true
+  attributes       = ["my_flag"]
+  attributes_extra = ["encrypted", "my_flag"]
+}
+`))
+		if !reflect.DeepEqual(got, []string{"remove validation", "== -> !=", "flip encrypted", "flip my_flag"}) {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("the flag selects groups and the block still wins", func(t *testing.T) {
+		got := listDescriptions(t, operatorModule(t, "operator \"flip_bool\" { enabled = false }\n"),
+			"--operators", "security")
+		if len(got) != 0 {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("an invalid block is a usage error naming file and line", func(t *testing.T) {
+		module := operatorModule(t, "\noperator \"nope\" {}\n")
+		var out, errOut strings.Builder
+		code := run([]string{"--list", "-q", module}, &out, &errOut)
+		want := filepath.Join(module, ".tfmutate.hcl") + ":2"
+		if code != 2 || !strings.Contains(errOut.String(), want) || !strings.Contains(errOut.String(), "flip_bool") {
+			t.Errorf("code %d, err %q", code, errOut.String())
+		}
+	})
+}
+
+func TestRunListOperators(t *testing.T) {
+	module := operatorModule(t, `
+operator "remove_validation" { enabled = false }
+operator "flip_bool" { enabled = true }
+`)
+	var out, errOut strings.Builder
+	if code := run([]string{"--list-operators", "-q", module}, &out, &errOut); code != 0 || errOut.Len() != 0 {
+		t.Fatalf("code %d, err %q", code, errOut.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != len(operators.Catalog()) {
+		t.Fatalf("got %d lines, want one per catalog operator:\n%s", len(lines), out.String())
+	}
+	want := map[string]string{
+		"remove_validation": "remove_validation core D inactive",
+		"compare_swap":      "compare_swap core D active",
+		"flip_bool":         "flip_bool security D active",
+		"remove_kms":        "remove_kms security D inactive",
+	}
+	for i, spec := range operators.Catalog() {
+		if !strings.HasPrefix(lines[i], spec.Name+" ") {
+			t.Errorf("line %d is %q, want the catalog order (%s)", i, lines[i], spec.Name)
+		}
+		if w, ok := want[spec.Name]; ok && lines[i] != w {
+			t.Errorf("got %q, want %q", lines[i], w)
+		}
+	}
+	// It follows the groups of the flag, and needs no tests/ directory or terraform.
+	out.Reset()
+	if code := run([]string{"--list-operators", "-q", "--operators", "security", module}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "remove_kms security D active\n") ||
+		!strings.Contains(out.String(), "compare_swap core D inactive\n") {
+		t.Errorf("code %d, out %q", code, out.String())
+	}
+}
+
+func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
+	// Every O operator of the catalog prints O; none is active without its block.
+	module := operatorModule(t, "")
+	var out, errOut strings.Builder
+	if code := run([]string{"--list-operators", "--operators", "all", module}, &out, &errOut); code != 0 {
+		t.Fatal(errOut.String())
+	}
+	for i, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		spec := operators.Catalog()[i]
+		kind := map[bool]string{true: "D", false: "O"}[spec.OnByDefault]
+		if f := strings.Fields(line); len(f) != 4 || f[2] != kind || f[3] != map[bool]string{true: "active", false: "inactive"}[spec.OnByDefault] {
+			t.Errorf("line %q for %+v", line, spec.Name)
+		}
+	}
+}
+
+func TestRunDeprecatedSecurityAttributesExtraWarns(t *testing.T) {
+	cfg := "security_attributes_extra = [\"my_flag\"]\noperator \"flip_bool\" { enabled = true }\n"
+	module := operatorModule(t, cfg)
+	const warning = "tfmutate: warning: security_attributes_extra is deprecated; use operator \"flip_bool\""
+	var out, errOut strings.Builder
+	got := ""
+	if code := run([]string{"--list", module}, &out, &errOut); code != 0 {
+		t.Fatalf("code %d", code)
+	}
+	got = errOut.String()
+	if strings.Count(got, warning) != 1 {
+		t.Errorf("want the warning once, got %q", got)
+	}
+	// Still works: the alias adds my_flag to the flip list, next to the block.
+	if d := listDescriptions(t, module); !reflect.DeepEqual(d,
+		[]string{"remove validation", "== -> !=", "flip encrypted", "flip my_flag"}) {
+		t.Errorf("got %q", d)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"--list", "-q", module}, &out, &errOut); code != 0 || errOut.Len() != 0 {
+		t.Errorf("-q must silence the warning: code %d, err %q", code, errOut.String())
+	}
+	// Without the alias there is no warning.
+	module = operatorModule(t, "operator \"flip_bool\" { enabled = true }\n")
+	errOut.Reset()
+	if code := run([]string{"--list", module}, &out, &errOut); code != 0 || strings.Contains(errOut.String(), "deprecated") {
+		t.Errorf("code %d, err %q", code, errOut.String())
 	}
 }

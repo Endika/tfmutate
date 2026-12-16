@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 func write(t *testing.T, dir, name, content string) string {
@@ -74,11 +76,15 @@ security_attributes_extra = ["flag_a"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.Operators, []string{"core", "tags"}) ||
+	if !reflect.DeepEqual(c.Groups, []string{"core", "tags"}) ||
 		c.TagPrefixes == nil || !reflect.DeepEqual(*c.TagPrefixes, []string{"x:", "y:"}) ||
 		c.Equivalents != "eq/list.txt" || c.Timeout != "90s" ||
-		!reflect.DeepEqual(c.SecurityAttributesExtra, []string{"flag_a"}) || c.Dir != dir {
+		c.Dir != dir {
 		t.Fatalf("%+v", c)
+	}
+	if got := c.OperatorOverrides["flip_bool"].Extra["attributes"]; !reflect.DeepEqual(got, []string{"flag_a"}) ||
+		!c.DeprecatedSecurityAttributesExtra {
+		t.Errorf("the deprecated alias must become flip_bool attributes_extra: %+v", c)
 	}
 	if d, ok := c.TimeoutDuration(); !ok || d != 90*time.Second {
 		t.Errorf("timeout %v %v", d, ok)
@@ -117,8 +123,29 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		"bad timeout":      {"\n\ntimeout = \"soon\"\n", ":3", "timeout"},
 		"negative timeout": {"\ntimeout = \"-5s\"\n", ":2", "negative"},
 		"syntax":           {"timeout = \n", ":1", ""},
-		"block":            {"\nthing {}\n", ":2", "thing"},
-		"list of num":      {"tag_prefixes = [1, {}]\n", ":1", ""},
+		"unknown block":    {"\nfoo {}\n", ":2", "foo"},
+		"block no label":   {"\noperator {}\n", ":2", "one label"},
+		"block two labels": {"\noperator \"flip_bool\" \"x\" {}\n", ":2", "one label"},
+		"unknown operator": {"\noperator \"nope\" {}\n", ":2", "flip_bool, remove_kms"},
+		"unknown attribute": {"operator \"flip_bool\" {\n  enabled = true\n  bogus = 1\n}\n", ":3",
+			"valid: enabled, attributes, attributes_extra"},
+		"list not supported":       {"operator \"flip_bool\" {\n  functions = [\"x\"]\n}\n", ":2", "valid: attributes"},
+		"extra not supported":      {"operator \"remove_kms\" {\n\n  blocks_extra = [\"x\"]\n}\n", ":3", "valid: attributes"},
+		"enabled wrong type":       {"operator \"flip_bool\" {\n  enabled = \"yes\"\n}\n", ":2", ""},
+		"list wrong type":          {"operator \"flip_bool\" {\n  attributes = \"a\"\n}\n", ":2", ""},
+		"list of numbers":          {"operator \"flip_bool\" {\n  attributes = [1, {}]\n}\n", ":2", ""},
+		"nested block":             {"operator \"flip_bool\" {\n  inner {}\n}\n", ":2", "inner"},
+		"duplicate operator block": {"operator \"flip_bool\" {}\n\noperator \"flip_bool\" {}\n", ":3", "twice"},
+		"swaps not a list":         {"operator \"value_swap\" {\n  swaps = \"x\"\n}\n", ":2", "list of {attribute"},
+		"swaps item not object":    {"operator \"value_swap\" {\n  swaps = [\"x\"]\n}\n", ":2", "object"},
+		"swaps missing key": {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = \"b\" }]\n}\n", ":2",
+			`missing the key "to"`},
+		"swaps extra key": {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = \"b\", to = \"c\", why = \"d\" }]\n}\n", ":2",
+			`unknown key "why"`},
+		"swaps value not string":    {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = [1], to = \"c\" }]\n}\n", ":2", ""},
+		"swaps in operator without": {"operator \"flip_bool\" {\n  swaps = []\n}\n", ":2", "valid: attributes"},
+		"strings list in swaps":     {"operator \"value_swap\" {\n  attributes = [\"a\"]\n}\n", ":2", "valid: swaps"},
+		"list of num":               {"tag_prefixes = [1, {}]\n", ":1", ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -157,11 +184,11 @@ func TestLoadMissingFile(t *testing.T) {
 func TestLoadOperatorsAbsentVersusEmpty(t *testing.T) {
 	dir := t.TempDir()
 	absent, err := Load(write(t, dir, "a.hcl", ""))
-	if err != nil || absent.Operators != nil {
+	if err != nil || absent.Groups != nil {
 		t.Fatalf("absent: %+v %v", absent, err)
 	}
 	empty, err := Load(write(t, dir, "b.hcl", "operators = []\n"))
-	if err != nil || empty.Operators == nil || len(empty.Operators) != 0 {
+	if err != nil || empty.Groups == nil || len(empty.Groups) != 0 {
 		t.Fatalf("empty: %+v %v", empty, err)
 	}
 }
@@ -172,5 +199,72 @@ func TestLoadRejectsBadTagPrefixes(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "c.hcl:2") || !strings.Contains(err.Error(), "tag_prefixes") {
 			t.Errorf("%s: err %v, want file:line naming tag_prefixes", name, err)
 		}
+	}
+}
+
+func TestLoadOperatorBlocks(t *testing.T) {
+	p := write(t, t.TempDir(), FileName, `
+operator "remove_validation" {
+  enabled = false
+}
+operator "flip_bool" {
+  enabled          = true
+  attributes       = []
+  attributes_extra = ["a", "b"]
+}
+operator "negate_call" {
+  functions_extra = ["x"]
+}
+operator "value_swap" {
+  swaps       = [{ attribute = "sse_algorithm", from = "aws:kms", to = "AES256" }]
+  swaps_extra = [{ attribute = "x", from = "y", to = "z" }]
+}
+`)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DeprecatedSecurityAttributesExtra {
+		t.Error("no alias was used")
+	}
+	no, yes := false, true
+	swaps := []operators.Swap{{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"}}
+	want := map[string]operators.Override{
+		"remove_validation": {Enabled: &no},
+		"flip_bool": {
+			Enabled: &yes, Lists: map[string][]string{"attributes": {}},
+			Extra: map[string][]string{"attributes": {"a", "b"}},
+		},
+		"negate_call": {Extra: map[string][]string{"functions": {"x"}}},
+		"value_swap":  {Swaps: &swaps, SwapsExtra: []operators.Swap{{Attr: "x", From: "y", To: "z"}}},
+	}
+	if !reflect.DeepEqual(c.OperatorOverrides, want) {
+		t.Fatalf("got %+v\nwant %+v", c.OperatorOverrides, want)
+	}
+	if c.OperatorOverrides["flip_bool"].Lists["attributes"] == nil {
+		t.Error("an explicit empty list must stay distinct from absent")
+	}
+}
+
+func TestLoadAliasAddsToTheFlipBoolBlockWithoutDuplicates(t *testing.T) {
+	c, err := Load(write(t, t.TempDir(), FileName, `
+security_attributes_extra = ["b", "c"]
+operator "flip_bool" {
+  attributes_extra = ["a", "b"]
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.OperatorOverrides["flip_bool"].Extra["attributes"]
+	if !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestLoadReportsTheFirstErrorAcrossBlocksAndAttributes(t *testing.T) {
+	p := write(t, t.TempDir(), FileName, "operator \"nope\" {}\nbogus = 1\n")
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), p+":1") {
+		t.Fatalf("got %v", err)
 	}
 }

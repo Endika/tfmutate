@@ -200,10 +200,10 @@ func TestResolveExtraDoesNotDuplicateTheDefault(t *testing.T) {
 	}
 }
 
-func TestResolveKeepsOptionsExtraOnFlipBool(t *testing.T) {
+func TestResolveAddsExtraAttributesToFlipBoolOnce(t *testing.T) {
 	ops, err := operators.Resolve([]operators.Group{operators.GroupSecurity},
-		map[string]operators.Override{"flip_bool": {Extra: map[string][]string{"attributes": {"b"}}}},
-		operators.Options{SecurityAttributesExtra: []string{"a"}})
+		map[string]operators.Override{"flip_bool": {Extra: map[string][]string{"attributes": {"a", "b", "a"}}}},
+		operators.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,5 +240,27 @@ func TestResolveErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSpecActive(t *testing.T) {
+	yes, no := true, false
+	core, _ := operators.Lookup("compare_swap")
+	flip, _ := operators.Lookup("flip_bool")
+	g := []operators.Group{operators.GroupCore}
+	for _, c := range []struct {
+		name string
+		spec operators.Spec
+		o    operators.Override
+		want bool
+	}{
+		{"default of a selected group", core, operators.Override{}, true},
+		{"group not selected", flip, operators.Override{}, false},
+		{"disabled", core, operators.Override{Enabled: &no}, false},
+		{"enabled outside its group", flip, operators.Override{Enabled: &yes}, true},
+	} {
+		if got := c.spec.Active(g, c.o); got != c.want {
+			t.Errorf("%s: got %v", c.name, got)
+		}
 	}
 }

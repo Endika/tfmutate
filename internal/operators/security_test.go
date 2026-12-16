@@ -99,7 +99,12 @@ func TestValueSwap(t *testing.T) {
 }
 
 func TestSecurityGroupOrderAndExtra(t *testing.T) {
-	ops := operators.ForGroups([]operators.Group{operators.GroupSecurity}, operators.Options{SecurityAttributesExtra: []string{"my_flag", "encrypted"}})
+	ops, err := operators.Resolve([]operators.Group{operators.GroupSecurity},
+		map[string]operators.Override{"flip_bool": {Extra: map[string][]string{"attributes": {"my_flag", "encrypted"}}}},
+		operators.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	src := "r \"a\" \"b\" {\n  my_flag = true\n  encrypted = false\n  kms_key_arn = x\n  sse_algorithm = \"aws:kms:dsse\"\n}\n"
 	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)}, ops)
 	if err != nil {

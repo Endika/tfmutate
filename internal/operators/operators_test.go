@@ -323,8 +323,12 @@ func TestGenerateMutantsDropsIdenticalMutantsAcrossGroups(t *testing.T) {
 	// "nullable" is both an extra security attribute and a contract operator:
 	// the same change must be generated once.
 	src := "variable \"v\" {\n  nullable = true\n}\n"
-	ops := operators.ForGroups([]operators.Group{operators.GroupSecurity, operators.GroupContract},
-		operators.Options{SecurityAttributesExtra: []string{"nullable"}})
+	ops, err := operators.Resolve([]operators.Group{operators.GroupSecurity, operators.GroupContract},
+		map[string]operators.Override{"flip_bool": {Extra: map[string][]string{"attributes": {"nullable"}}}},
+		operators.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)}, ops)
 	if err != nil {
 		t.Fatal(err)

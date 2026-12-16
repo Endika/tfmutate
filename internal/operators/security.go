@@ -132,7 +132,7 @@ func securitySpecs() []Spec {
 			Name: "flip_bool", Group: GroupSecurity, OnByDefault: true,
 			Lists: []ListSpec{{Name: "attributes", Default: securityFlipAttrs}},
 			Build: func(s Settings) domain.Operator {
-				return SecurityFlip{Attrs: mergeUnique(s.Lists["attributes"], s.Opts.SecurityAttributesExtra)}
+				return SecurityFlip{Attrs: s.Lists["attributes"]}
 			},
 		},
 		{
