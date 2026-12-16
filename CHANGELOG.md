@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/Endika/tfmutate/compare/v1.1.1...v1.1.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **adapters:** keep referenced runs and exact test ids when isolating runs for --matrix ([cae6307](https://github.com/Endika/tfmutate/commit/cae63078b25eda3b8d37154ee62b95966c392429))
+
 ## [1.1.1](https://github.com/Endika/tfmutate/compare/v1.1.0...v1.1.1) (2026-12-16)
 
 
