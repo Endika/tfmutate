@@ -118,6 +118,8 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		"bad timeout":      {"\n\ntimeout = \"soon\"\n", ":3", "timeout"},
 		"negative timeout": {"\ntimeout = \"-5s\"\n", ":2", "negative"},
 		"syntax":           {"timeout = \n", ":1", ""},
+		"fail_under high":  {"\nfail_under = 100.5\n", ":2", "between 0 and 100"},
+		"fail_under type":  {"fail_under = \"high\"\n", ":1", ""},
 		"unknown block":    {"\nfoo {}\n", ":2", "foo"},
 		"block no label":   {"\noperator {}\n", ":2", "one label"},
 		"block two labels": {"\noperator \"flip_bool\" \"x\" {}\n", ":2", "one label"},
@@ -314,5 +316,19 @@ func TestLoadRefusesAFileOverOneMiB(t *testing.T) {
 	exact := "#" + strings.Repeat("x", 1<<20-2) + "\n" // exactly 1 MiB
 	if _, err := Load(write(t, t.TempDir(), FileName, exact)); err != nil {
 		t.Fatalf("a file of exactly 1 MiB must load: %v", err)
+	}
+}
+
+func TestLoadFailUnderAbsentVersusSet(t *testing.T) {
+	dir := t.TempDir()
+	absent, err := Load(write(t, dir, "a.hcl", "timeout = \"1s\"\n"))
+	if err != nil || absent.FailUnder != nil {
+		t.Fatalf("absent: %v %v", absent.FailUnder, err)
+	}
+	for src, want := range map[string]float64{"fail_under = 80\n": 80, "fail_under = 0\n": 0, "fail_under = 99.5\n": 99.5, "fail_under = 100\n": 100} {
+		c, err := Load(write(t, dir, "b.hcl", src))
+		if err != nil || c.FailUnder == nil || *c.FailUnder != want {
+			t.Errorf("%q: %v %v", src, c.FailUnder, err)
+		}
 	}
 }

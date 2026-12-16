@@ -75,3 +75,12 @@ func (s settings) groups() ([]operators.Group, error) {
 	}
 	return []operators.Group{operators.GroupCore}, nil
 }
+
+// failUnder is --fail-under, else the file's fail_under; nil means no threshold.
+func (s settings) failUnder() *float64 {
+	if s.flags.FailUnderSet {
+		v := s.flags.FailUnder
+		return &v
+	}
+	return s.file.FailUnder
+}

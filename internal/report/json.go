@@ -10,13 +10,15 @@ type jsonDoc struct {
 }
 
 type jsonReport struct {
-	Module  string       `json:"module"`
-	Path    string       `json:"path"` // tells apart two modules with the same name
-	Scope   string       `json:"scope"`
-	Passed  bool         `json:"passed"`
-	Counts  counts       `json:"counts"`
-	Mutants []jsonMutant `json:"mutants"`
-	Matrix  *jsonMatrix  `json:"matrix,omitempty"`
+	Module    string       `json:"module"`
+	Path      string       `json:"path"` // tells apart two modules with the same name
+	Scope     string       `json:"scope"`
+	Passed    bool         `json:"passed"`
+	Score     float64      `json:"score"`
+	FailUnder *float64     `json:"fail_under,omitempty"`
+	Counts    counts       `json:"counts"`
+	Mutants   []jsonMutant `json:"mutants"`
+	Matrix    *jsonMatrix  `json:"matrix,omitempty"`
 }
 
 type jsonMutant struct {
@@ -46,7 +48,7 @@ func JSON(mods []Module, o Options) ([]byte, error) {
 	doc := jsonDoc{Passed: true, Modules: make([]jsonReport, len(mods))}
 	for i, m := range mods {
 		doc.Modules[i] = jsonModule(m, o)
-		doc.Passed = doc.Passed && m.Report.Passed()
+		doc.Passed = doc.Passed && m.Passed()
 	}
 	return marshal(doc)
 }
@@ -55,7 +57,8 @@ func jsonModule(m Module, o Options) jsonReport {
 	r := m.Report
 	es := entries(r)
 	doc := jsonReport{
-		Module: r.Module, Path: m.Dir, Scope: r.Scope, Passed: r.Passed(),
+		Module: r.Module, Path: m.Dir, Scope: r.Scope, Passed: m.Passed(),
+		Score: r.Score(), FailUnder: m.FailUnder,
 		Counts: count(es), Mutants: make([]jsonMutant, len(es)),
 	}
 	for i, e := range es {

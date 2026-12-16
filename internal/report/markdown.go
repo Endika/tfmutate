@@ -10,7 +10,7 @@ var cellEscaper = strings.NewReplacer("|", `\|`, "<", "&lt;", "\r\n", " ", "\n",
 
 // Markdown renders a short summary for a job summary or a merge request
 // comment, one section per module: a heading with the killed count as the
-// text report gives it (timeouts included), then a table of what needs
+// text report gives it (timeouts included) and the score, then a table of what needs
 // attention.
 func Markdown(mods []Module, _ Options) ([]byte, error) {
 	sections := make([]string, len(mods))
@@ -24,8 +24,8 @@ func markdownModule(m Module) string {
 	r := m.Report
 	es := entries(r)
 	var b strings.Builder
-	fmt.Fprintf(&b, "## tfmutate: %s, %d/%d mutants killed\n\n",
-		cellEscaper.Replace(r.Module), len(r.Killed()), len(es))
+	fmt.Fprintf(&b, "## tfmutate: %s, %d/%d mutants killed, score %.1f%%\n\n",
+		cellEscaper.Replace(r.Module), len(r.Killed()), len(es), r.Score())
 	attention := slices.Concat(findings(es), only(es, statusInvalid))
 	if len(attention) == 0 {
 		b.WriteString("All mutants killed.\n")

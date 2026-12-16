@@ -74,9 +74,38 @@ reported on stderr and the others still run; the exit code is then `2`.
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | no survivors |
-| `1` | at least one mutant survived |
+| `1` | at least one mutant survived (or a module's score is under its `--fail-under`) |
 | `2` | usage or config error, no `tests/`, or the unmutated tests already fail (in any of the modules) |
 | `128+N` | interrupted by signal `N` (`130` for Ctrl-C) |
+
+### Gradual adoption
+
+A module with many survivors cannot go green on day one. Set a threshold on
+the mutation score, `killed / (killed + survivors)` in percent (declared
+equivalent and invalid mutants count for neither), and raise it as the tests
+improve:
+
+```sh
+tfmutate --fail-under 80 path/to/module
+```
+
+A module fails only when its score is below the threshold; without one, any
+survivor fails it. The header then ends with the score, for example
+`, score 84.2% (fail under 80%)`, and the JSON report gains `fail_under` next
+to the `score` it always has. Put `fail_under = 80` in `.tfmutate.hcl` to give
+each module its own threshold; the flag wins over the file.
+
+Flags can also come from the environment, handy in CI templates. These are
+read as `TFMUTATE_<NAME>`, the flag name in upper case with `-` as `_`:
+`SINCE`, `FILES`, `JOBS`, `MATRIX`, `QUIET`, `EQUIVALENTS`, `TIMEOUT`,
+`OPERATORS`, `CACHE`, `NO_CACHE`, `REPORT`, `RECURSIVE` and `FAIL_UNDER`.
+`TFMUTATE_REPORT` is a comma-separated list of `FORMAT=PATH`. The order is
+flag, then variable, then `.tfmutate.hcl`, then default; an empty variable
+counts as unset and an invalid one is a usage error (exit `2`) naming it. Any
+other `TFMUTATE_*` variable is ignored, so `TFMUTATE_VERSION` never prints the
+version. In the GitLab template below they go in the job's `variables:`, for
+example `TFMUTATE_FAIL_UNDER: "80"`; the GitHub action has a `fail-under`
+input.
 
 ### CI reports
 
@@ -134,6 +163,7 @@ steps:
 | `since` | pull request base | git ref; empty on other events means every line |
 | `jobs` | `1` | mutants run at once |
 | `args` | | extra flags, e.g. `--no-cache --operators security` |
+| `fail-under` | | minimum mutation score in percent instead of failing on any survivor |
 | `version` | the action's own | tfmutate version to install |
 | `annotations` | `true` | GitHub annotations for survivors |
 | `step-summary` | `true` | markdown summary in the job summary |
@@ -280,6 +310,7 @@ tfmutate [flags] module [module...]
 | `--list-operators` | print the operator catalog and whether each is active, without running terraform |
 | `--equivalents FILE` | declared equivalent mutants |
 | `--timeout DUR` | limit per `terraform test` run (default `10m`, `0` for none) |
+| `--fail-under PCT` | pass while the mutation score is at least `PCT` (0 to 100) instead of failing on any survivor; see [Gradual adoption](#gradual-adoption) |
 | `--matrix` | also report duplicate, subsumed and never-killing tests (slower) |
 | `--report FORMAT=PATH` | also write a `json`, `junit`, `gitlab`, `sarif`, `github` or `markdown` report; repeatable, `-` is stdout |
 | `--list` | print the mutants as JSON lines, each with its `module`, without running terraform |
@@ -297,6 +328,7 @@ operators    = ["core", "tags"]
 tag_prefixes = ["org:"]           # omitted: detected from the module
 equivalents  = "equivalents.txt"  # relative to this file
 timeout      = "10m"
+fail_under   = 80                 # minimum mutation score in percent
 ```
 
 #### Operator blocks

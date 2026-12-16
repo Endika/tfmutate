@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/Endika/tfmutate/internal/domain"
@@ -14,12 +15,13 @@ import (
 // render formats the report: a header per module, then SURVIVED, INVALID
 // and TIMEOUT lines.
 // Header suffixes, only when non-zero and always in this order: invalid,
-// timed out, cached. Detail lines: SURVIVED, INVALID, TIMEOUT.
-func render(r domain.Report, matrix bool) string { return renderAs(r, r.Module, matrix) }
+// timed out, cached, then the score when a threshold applies.
+// Detail lines: SURVIVED, INVALID, TIMEOUT.
+func render(r domain.Report, matrix bool) string { return renderAs(r, r.Module, matrix, nil) }
 
 // renderAs is render with another module name in the header. The report keeps
 // its own name: declared equivalents are matched against it.
-func renderAs(r domain.Report, name string, matrix bool) string {
+func renderAs(r domain.Report, name string, matrix bool, failUnder *float64) string {
 	total := len(r.Outcomes)
 	scope := ""
 	if r.Scope != "" {
@@ -40,6 +42,10 @@ func renderAs(r domain.Report, name string, matrix bool) string {
 	}
 	if cached := len(r.Cached()); cached > 0 {
 		header += fmt.Sprintf(", %d cached", cached)
+	}
+	if failUnder != nil {
+		header += fmt.Sprintf(", score %.1f%% (fail under %s%%)", r.Score(),
+			strconv.FormatFloat(*failUnder, 'f', -1, 64))
 	}
 	lines := []string{header}
 	for _, o := range r.Survivors() {

@@ -290,7 +290,7 @@ func TestFlatFormatsListEveryModule(t *testing.T) {
 
 func TestMarkdownTwoModulesHaveOneSectionEach(t *testing.T) {
 	got := string(renderTwo(t, "markdown"))
-	if strings.Count(got, "## tfmutate: ") != 2 || !strings.Contains(got, "\n\n## tfmutate: n, 1/2 mutants killed\n\n") ||
+	if strings.Count(got, "## tfmutate: ") != 2 || !strings.Contains(got, "\n\n## tfmutate: n, 1/2 mutants killed, score 50.0%\n\n") ||
 		!strings.Contains(got, "`infra/n/c.tf:4` | alive") {
 		t.Errorf("got:\n%s", got)
 	}
@@ -448,7 +448,7 @@ func TestGitHubFixtureReportsEachFindingOnce(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	got := string(render(t, "markdown"))
-	want := "## tfmutate: m, 2/5 mutants killed\n\n" +
+	want := "## tfmutate: m, 2/5 mutants killed, score 66.7%\n\n" +
 		"| Status | Location | Description |\n|---|---|---|\n" +
 		"| survived | `infra/m/a.tf:7` | a\\|b, c: 100% &lt;x> \"q\" line2 |\n" +
 		"| timed out | `infra/m/b.tf:3` | to |\n" +
@@ -461,7 +461,7 @@ func TestMarkdown(t *testing.T) {
 func TestMarkdownAllKilled(t *testing.T) {
 	r := domain.Report{Module: "m", Outcomes: []domain.Outcome{{Mutant: mut("a.tf", 1, "k"), Killed: true}}}
 	got := string(mustRender(t, Markdown, Module{Report: r}))
-	if got != "## tfmutate: m, 1/1 mutants killed\n\nAll mutants killed.\n" {
+	if got != "## tfmutate: m, 1/1 mutants killed, score 100.0%\n\nAll mutants killed.\n" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -473,5 +473,43 @@ func TestPathsAreRelativeToTheWorkingDirectory(t *testing.T) {
 		if !strings.Contains(string(b), "file="+want+",") {
 			t.Errorf("dir %q: %s", dir, b)
 		}
+	}
+}
+
+func TestJSONScoreAndThreshold(t *testing.T) {
+	type doc struct {
+		Passed  bool
+		Modules []struct {
+			Passed    bool
+			Score     float64
+			FailUnder *float64 `json:"fail_under"`
+		}
+	}
+	parse := func(mods ...Module) (doc, string) {
+		b, err := JSON(mods, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var d doc
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d, string(b)
+	}
+	n, p := second(), passing() // n scores 50, p scores 100
+	d, raw := parse(n, p)
+	if d.Passed || d.Modules[0].Passed || !d.Modules[1].Passed ||
+		d.Modules[0].Score != 50 || d.Modules[1].Score != 100 || strings.Contains(raw, "fail_under") {
+		t.Errorf("without a threshold: %s", raw)
+	}
+	low, high := 40.0, 60.0
+	n.FailUnder = &low
+	d, _ = parse(n, p)
+	if !d.Passed || !d.Modules[0].Passed || d.Modules[0].FailUnder == nil || *d.Modules[0].FailUnder != 40 {
+		t.Errorf("threshold below the score must pass: %+v", d)
+	}
+	n.FailUnder = &high
+	if d, _ = parse(n, p); d.Passed || d.Modules[0].Passed {
+		t.Errorf("threshold above the score must fail: %+v", d)
 	}
 }

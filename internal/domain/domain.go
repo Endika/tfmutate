@@ -249,6 +249,19 @@ func byLocation(outcomes []Outcome) []Outcome {
 // Passed reports whether no undeclared mutant survived.
 func (r Report) Passed() bool { return len(r.Survivors()) == 0 }
 
+// Score is the mutation score in percent: killed over killed plus survivors.
+// Equivalent and invalid mutants count for neither; with none left it is 100.
+func (r Report) Score() float64 {
+	killed, survived := len(r.Killed()), len(r.Survivors())
+	if killed+survived == 0 {
+		return 100
+	}
+	return float64(100*killed) / float64(killed+survived)
+}
+
+// PassesAt reports whether the score reaches threshold, a percentage.
+func (r Report) PassesAt(threshold float64) bool { return r.Score() >= threshold }
+
 // Matrix builds the kill matrix of the report.
 func (r Report) Matrix() KillMatrix { return BuildKillMatrix(r.Tests, r.Outcomes) }
 
