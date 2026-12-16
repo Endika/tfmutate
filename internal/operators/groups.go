@@ -18,7 +18,8 @@ const (
 	GroupContract Group = "contract"
 )
 
-// allGroups is the fixed order used by ForGroups and by "all".
+// allGroups is the fixed order of the groups: "all" expands to it and the
+// catalog lists its operators in it.
 var allGroups = []Group{GroupCore, GroupSecurity, GroupTags, GroupContract}
 
 // ValidGroups lists the accepted group names, in order, plus the "all" shorthand.

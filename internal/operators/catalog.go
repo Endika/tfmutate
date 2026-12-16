@@ -45,11 +45,11 @@ type Settings struct {
 type Spec struct {
 	Name  string
 	Group Group
-	// Default operators run when their group is selected; the others only run
-	// when enabled explicitly.
-	Default bool
-	Lists   []ListSpec
-	Build   func(Settings) domain.Operator
+	// OnByDefault operators run when their group is selected; the others only
+	// run when enabled explicitly.
+	OnByDefault bool
+	Lists       []ListSpec
+	Build       func(Settings) domain.Operator
 }
 
 // Override is the per-operator configuration: nil Enabled leaves the default.
@@ -87,129 +87,10 @@ func tokenSwaps(pairs ...[3]string) domain.Operator {
 	return ops
 }
 
-// Catalog returns every named operator, in the fixed order in which they run.
+// Catalog returns every named operator, in the fixed order in which they run:
+// by group, in the order of allGroups, and within a group by position.
 func Catalog() []Spec {
-	return []Spec{
-		{
-			Name: "remove_validation", Group: GroupCore, Default: true,
-			Lists: []ListSpec{{Name: "blocks", Default: []string{"validation", "precondition"}}},
-			Build: func(s Settings) domain.Operator {
-				if len(s.Lists["blocks"]) == 0 {
-					return multiOp{}
-				}
-				return BlockRemoval{Keywords: s.Lists["blocks"]}
-			},
-		},
-		{
-			Name: "compare_swap", Group: GroupCore, Default: true,
-			Build: func(Settings) domain.Operator {
-				return tokenSwaps(
-					[3]string{` == `, " != ", "== -> !="},
-					[3]string{` != `, " == ", "!= -> =="},
-					[3]string{` <= `, " > ", "<= -> >"},
-					[3]string{` >= `, " < ", ">= -> <"},
-					[3]string{` > `, " >= ", "> -> >="},
-					[3]string{` < `, " <= ", "< -> <="},
-				)
-			},
-		},
-		{
-			Name: "boolean_swap", Group: GroupCore, Default: true,
-			Build: func(Settings) domain.Operator {
-				return tokenSwaps(
-					[3]string{` && `, " || ", "&& -> ||"},
-					[3]string{` \|\| `, " && ", "|| -> &&"},
-				)
-			},
-		},
-		{
-			Name: "quantifier_swap", Group: GroupCore, Default: true,
-			Build: func(Settings) domain.Operator {
-				return tokenSwaps([3]string{`\balltrue\(`, "anytrue(", "alltrue -> anytrue"})
-			},
-		},
-		{
-			Name: "negate_call", Group: GroupCore, Default: true,
-			Lists: []ListSpec{{Name: "functions", Default: []string{"contains"}}},
-			Build: func(s Settings) domain.Operator {
-				var ops multiOp
-				for _, fn := range s.Lists["functions"] {
-					ops = append(ops, TokenSwap{
-						Pattern: regexp.MustCompile(regexp.QuoteMeta(fn) + `\(`), Replacement: "!" + fn + "(",
-						Label: fn + " -> !" + fn, NotAfter: `!\w`,
-					})
-				}
-				return ops
-			},
-		},
-		{
-			Name: "remove_negation", Group: GroupCore, Default: true,
-			Build: func(Settings) domain.Operator {
-				return TokenSwap{
-					Pattern: regexp.MustCompile(`![a-z_]+\(`), Replacement: "", Label: "remove !", CutLen: 1,
-				}
-			},
-		},
-		{
-			Name: "regex_bound_shift", Group: GroupCore, Default: true,
-			Build: func(Settings) domain.Operator { return RegexBoundShift{} },
-		},
-
-		{
-			Name: "flip_bool", Group: GroupSecurity, Default: true,
-			Lists: []ListSpec{{Name: "attributes", Default: securityFlipAttrs}},
-			Build: func(s Settings) domain.Operator {
-				return SecurityFlip{Attrs: mergeUnique(s.Lists["attributes"], s.Opts.SecurityAttributesExtra)}
-			},
-		},
-		{
-			Name: "remove_kms", Group: GroupSecurity, Default: true,
-			Lists: []ListSpec{{Name: "attributes", Default: securityKMSAttrs}},
-			Build: func(s Settings) domain.Operator {
-				return AttributeRemoval{Attrs: s.Lists["attributes"]}
-			},
-		},
-		{
-			Name: "value_swap", Group: GroupSecurity, Default: true,
-			Lists: []ListSpec{{Name: "swaps", Kind: KindSwaps, DefaultSwaps: []Swap{
-				{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"},
-				{Attr: "sse_algorithm", From: "aws:kms:dsse", To: "AES256"},
-			}}},
-			Build: func(s Settings) domain.Operator { return ValueSwap{Swaps: s.Swaps} },
-		},
-
-		{
-			Name: "tag_removal", Group: GroupTags, Default: true,
-			Build: func(s Settings) domain.Operator { return TagRemoval{Prefixes: s.Opts.TagPrefixes} },
-		},
-
-		{
-			Name: "remove_postcondition", Group: GroupContract, Default: true,
-			Build: func(Settings) domain.Operator {
-				return BlockRemoval{Keywords: []string{"postcondition"}}
-			},
-		},
-		{
-			Name: "remove_check", Group: GroupContract, Default: true,
-			Build: func(Settings) domain.Operator {
-				return BlockRemoval{Keywords: []string{"check"}, Scope: Scope{TopLevel: true}}
-			},
-		},
-		{
-			Name: "remove_assert", Group: GroupContract, Default: true,
-			Build: func(Settings) domain.Operator {
-				return BlockRemoval{Keywords: []string{"assert"}, Scope: Scope{Parent: "check", KeepLast: true}}
-			},
-		},
-		{
-			Name: "flip_nullable", Group: GroupContract, Default: true,
-			Build: func(Settings) domain.Operator {
-				return SecurityFlip{
-					Attrs: []string{"nullable"}, Label: "flip nullable", Blocks: []string{"variable"},
-				}
-			},
-		},
-	}
+	return slices.Concat(coreSpecs(), securitySpecs(), tagSpecs(), contractSpecs())
 }
 
 // mergeUnique returns the items of base followed by those of more, each once.
@@ -232,22 +113,27 @@ func (s Spec) list(name string) (ListSpec, bool) {
 	return ListSpec{}, false
 }
 
-func (s Spec) listNames(kind ListKind) []string {
+// listNames returns the names of every list of the operator, of any kind.
+func (s Spec) listNames() []string {
 	var names []string
 	for _, l := range s.Lists {
-		if l.Kind == kind {
-			names = append(names, l.Name)
-		}
+		names = append(names, l.Name)
 	}
 	return names
 }
 
-// validate checks that the override only names lists the operator has.
-func (s Spec) validate(o Override) error {
+// Validate checks that the override only names lists the operator has, and
+// that each is given in the form its kind takes.
+func (s Spec) Validate(o Override) error {
 	checkLists := func(m map[string][]string) error {
 		for _, name := range sortedKeys(m) {
-			if l, ok := s.list(name); !ok || l.Kind != KindStrings {
-				return s.noList(name, s.listNames(KindStrings))
+			l, ok := s.list(name)
+			if !ok {
+				return s.noList(name)
+			}
+			if l.Kind != KindStrings {
+				return fmt.Errorf("list %q of operator %q takes {attribute, from, to} objects",
+					name, s.Name)
 			}
 		}
 		return nil
@@ -258,18 +144,45 @@ func (s Spec) validate(o Override) error {
 	if err := checkLists(o.Extra); err != nil {
 		return err
 	}
-	if (o.Swaps != nil || len(o.SwapsExtra) > 0) && len(s.listNames(KindSwaps)) == 0 {
-		return s.noList("swaps", s.listNames(KindStrings))
+	if o.Swaps != nil || len(o.SwapsExtra) > 0 {
+		if _, ok := s.list("swaps"); !ok {
+			return s.noList("swaps")
+		}
 	}
 	return nil
 }
 
-func (s Spec) noList(name string, valid []string) error {
-	if len(valid) == 0 {
+func (s Spec) noList(name string) error {
+	names := s.listNames()
+	if len(names) == 0 {
 		return fmt.Errorf("operator %q has no list %q (it has no lists)", s.Name, name)
 	}
 	return fmt.Errorf("operator %q has no list %q (valid: %s)",
-		s.Name, name, strings.Join(valid, ", "))
+		s.Name, name, strings.Join(names, ", "))
+}
+
+// Lookup returns the catalog entry of the named operator.
+func Lookup(name string) (Spec, bool) {
+	for _, s := range Catalog() {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Spec{}, false
+}
+
+// ValidateOverride checks an override against the operator it names: an
+// unknown operator, or a list the operator lacks, is an error listing the valid ones.
+func ValidateOverride(name string, o Override) error {
+	s, ok := Lookup(name)
+	if !ok {
+		var names []string
+		for _, c := range Catalog() {
+			names = append(names, c.Name)
+		}
+		return fmt.Errorf("unknown operator %q (valid: %s)", name, strings.Join(names, ", "))
+	}
+	return s.Validate(o)
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -311,28 +224,17 @@ func (s Spec) settings(o Override, opts Options) Settings {
 func Resolve(
 	groups []Group, overrides map[string]Override, opts Options,
 ) ([]domain.Operator, error) {
-	catalog := Catalog()
-	byName := make(map[string]Spec, len(catalog))
-	var names []string
-	for _, s := range catalog {
-		byName[s.Name] = s
-		names = append(names, s.Name)
-	}
 	for _, name := range sortedKeys(overrides) {
-		s, ok := byName[name]
-		if !ok {
-			return nil, fmt.Errorf("unknown operator %q (valid: %s)", name, strings.Join(names, ", "))
-		}
-		if err := s.validate(overrides[name]); err != nil {
+		if err := ValidateOverride(name, overrides[name]); err != nil {
 			return nil, err
 		}
 	}
 	var ops []domain.Operator
-	for _, s := range catalog {
+	for _, s := range Catalog() {
 		o := overrides[s.Name]
-		on := s.Default && slices.Contains(groups, s.Group) && (o.Enabled == nil || *o.Enabled)
-		if o.Enabled != nil && *o.Enabled {
-			on = true
+		on := s.OnByDefault && slices.Contains(groups, s.Group)
+		if o.Enabled != nil {
+			on = *o.Enabled
 		}
 		if on {
 			ops = append(ops, s.Build(s.settings(o, opts)))

@@ -8,6 +8,60 @@ import (
 	"github.com/Endika/tfmutate/internal/operators"
 )
 
+func TestCatalogInvariants(t *testing.T) {
+	groups := operators.ValidGroups()
+	groups = groups[:len(groups)-1] // drop "all"
+	last := -1
+	for _, s := range operators.Catalog() {
+		idx := slices.Index(groups, string(s.Group))
+		if idx < 0 {
+			t.Fatalf("%s: group %q is not in allGroups", s.Name, s.Group)
+		}
+		if idx < last {
+			t.Errorf("%s: group %q breaks the order of the groups", s.Name, s.Group)
+		}
+		last = idx
+		names := map[string]bool{}
+		swaps := 0
+		for _, l := range s.Lists {
+			if names[l.Name] || l.Name == "enabled" || strings.HasSuffix(l.Name, "_extra") {
+				t.Errorf("%s: invalid or duplicate list name %q", s.Name, l.Name)
+			}
+			names[l.Name] = true
+			if (l.Kind == operators.KindSwaps) != (l.Name == "swaps") {
+				t.Errorf("%s: list %q: only the swaps list may (and must) hold swaps", s.Name, l.Name)
+			}
+			if l.Kind == operators.KindSwaps {
+				swaps++
+			}
+		}
+		if swaps > 1 {
+			t.Errorf("%s: %d swaps lists", s.Name, swaps)
+		}
+	}
+	if got := strings.Join(groups, ","); got != "core,security,tags,contract" {
+		t.Errorf("groups %s", got)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	if s, ok := operators.Lookup("flip_bool"); !ok || s.Name != "flip_bool" {
+		t.Errorf("Lookup(flip_bool) = %v, %v", s, ok)
+	}
+	if _, ok := operators.Lookup("nope"); ok {
+		t.Error("Lookup(nope) found an operator")
+	}
+}
+
+func TestValidateOverride(t *testing.T) {
+	if err := operators.ValidateOverride("flip_bool", operators.Override{Extra: map[string][]string{"attributes": {"x"}}}); err != nil {
+		t.Errorf("valid override: %v", err)
+	}
+	if err := operators.ValidateOverride("nope", operators.Override{}); err == nil || !strings.Contains(err.Error(), "flip_bool") {
+		t.Errorf("unknown operator: %v", err)
+	}
+}
+
 func TestCatalogNamesUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range operators.Catalog() {
@@ -168,10 +222,11 @@ func TestResolveErrors(t *testing.T) {
 		{"unknown operator", map[string]operators.Override{"nope": {}}, []string{`unknown operator "nope"`, "flip_bool", "compare_swap"}},
 		{"list not supported", map[string]operators.Override{"flip_bool": {Lists: map[string][]string{"functions": {"x"}}}}, []string{`"flip_bool"`, `"functions"`, "valid: attributes"}},
 		{"extra not supported", map[string]operators.Override{"remove_kms": {Extra: map[string][]string{"blocks": {"x"}}}}, []string{`"remove_kms"`, `"blocks"`, "valid: attributes"}},
+		{"valid lists include every kind", map[string]operators.Override{"value_swap": {Extra: map[string][]string{"x": {"a"}}}}, []string{`"value_swap"`, "valid: swaps"}},
 		{"operator without lists", map[string]operators.Override{"boolean_swap": {Lists: map[string][]string{"x": {}}}}, []string{`"boolean_swap"`, "no lists"}},
-		{"swaps not supported", map[string]operators.Override{"flip_bool": {Swaps: &[]operators.Swap{}}}, []string{`"flip_bool"`, `"swaps"`}},
+		{"swaps not supported", map[string]operators.Override{"flip_bool": {Swaps: &[]operators.Swap{}}}, []string{`"flip_bool"`, `"swaps"`, "valid: attributes"}},
 		{"swaps extra not supported", map[string]operators.Override{"flip_bool": {SwapsExtra: []operators.Swap{{}}}}, []string{`"swaps"`}},
-		{"a string list is not a swaps list", map[string]operators.Override{"value_swap": {Lists: map[string][]string{"swaps": {"x"}}}}, []string{`"value_swap"`, `"swaps"`, "no lists"}},
+		{"a string list is not a swaps list", map[string]operators.Override{"value_swap": {Lists: map[string][]string{"swaps": {"x"}}}}, []string{`list "swaps" of operator "value_swap"`, "objects"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

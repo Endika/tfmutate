@@ -277,3 +277,13 @@ func sortedNames(m map[string][]byte) []string {
 	sort.Strings(names)
 	return names
 }
+
+// tagSpecs returns the tags group of the catalog.
+func tagSpecs() []Spec {
+	return []Spec{
+		{
+			Name: "tag_removal", Group: GroupTags, OnByDefault: true,
+			Build: func(s Settings) domain.Operator { return TagRemoval{Prefixes: s.Opts.TagPrefixes} },
+		},
+	}
+}
