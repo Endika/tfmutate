@@ -218,12 +218,17 @@ func coreSpecs() []Spec {
 		{
 			Name: "quantifier_swap", Group: GroupCore, OnByDefault: true,
 			Build: func(Settings) domain.Operator {
-				return tokenSwaps([3]string{`\balltrue\(`, "anytrue(", "alltrue -> anytrue"})
+				return tokenSwaps(
+					[3]string{`\balltrue\(`, "anytrue(", "alltrue -> anytrue"},
+					[3]string{`\banytrue\(`, "alltrue(", "anytrue -> alltrue"},
+				)
 			},
 		},
 		{
 			Name: "negate_call", Group: GroupCore, OnByDefault: true,
-			Lists: []ListSpec{{Name: "functions", Default: []string{"contains"}}},
+			Lists: []ListSpec{{
+				Name: "functions", Default: []string{"contains", "can", "startswith", "endswith"},
+			}},
 			Build: func(s Settings) domain.Operator {
 				var ops multiOp
 				for _, fn := range s.Lists["functions"] {
@@ -239,13 +244,35 @@ func coreSpecs() []Spec {
 			Name: "remove_negation", Group: GroupCore, OnByDefault: true,
 			Build: func(Settings) domain.Operator {
 				return TokenSwap{
-					Pattern: regexp.MustCompile(`![a-z_]+\(`), Replacement: "", Label: "remove !", CutLen: 1,
+					Pattern:     regexp.MustCompile(`!(?:[a-z_]+\(|var\.|local\.|\()`),
+					Replacement: "", Label: "remove !", CutLen: 1,
 				}
 			},
 		},
 		{
 			Name: "regex_bound_shift", Group: GroupCore, OnByDefault: true,
 			Build: func(Settings) domain.Operator { return RegexBoundShift{} },
+		},
+		{
+			Name: "number_shift", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator { return NumberShift{} },
+		},
+		{
+			Name: "contains_element_removal", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator { return ContainsElementRemoval{} },
+		},
+		{
+			Name: "regex_anchor", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator { return RegexAnchor{} },
+		},
+		{
+			Name: "affix_swap", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator {
+				return tokenSwaps(
+					[3]string{`\bstartswith\(`, "endswith(", "startswith -> endswith"},
+					[3]string{`\bendswith\(`, "startswith(", "endswith -> startswith"},
+				)
+			},
 		},
 	}
 }

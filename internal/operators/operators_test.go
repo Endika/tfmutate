@@ -179,7 +179,8 @@ func TestOrderIsStableByFileThenOperator(t *testing.T) {
 	for _, m := range ms {
 		got = append(got, m.File+":"+m.Description)
 	}
-	one := []string{"remove validation", ">= -> <", "&& -> ||", "regex {1,8} -> {0,8}", "regex {1,8} -> {1,9}"}
+	one := []string{"remove validation", ">= -> <", "&& -> ||", "can -> !can", "regex {1,8} -> {0,8}", "regex {1,8} -> {1,9}",
+		"number 1 -> 0", "number 1 -> 2", "regex remove ^", "regex remove $"}
 	var want []string
 	for _, f := range []string{"a.tf", "b.tf"} {
 		for _, d := range one {

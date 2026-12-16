@@ -193,7 +193,7 @@ func TestListMutantsJSONL(t *testing.T) {
 func TestRunExitCodes(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir()) // a mutated run may leave its scratch dir behind
 	module := t.TempDir()
-	if err := os.WriteFile(filepath.Join(module, "v.tf"), []byte("variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(module, "v.tf"), []byte("variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut strings.Builder
@@ -255,7 +255,7 @@ func fakeSetup(t *testing.T, script string) (module, tree, tmp string) {
 			t.Fatal(err)
 		}
 	}
-	write("v.tf", "variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n")
+	write("v.tf", "variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n")
 	write("tests/t.tftest.hcl", "run \"x\" {\n  command = plan\n}\n")
 	return module, tree, tmp
 }
@@ -273,7 +273,7 @@ func TestRunSurvivorExitsOne(t *testing.T) {
 	}
 }
 
-const declaredEquivalent = "m | v.tf | == -> != | condition = var.a == 1\n"
+const declaredEquivalent = "m | v.tf | == -> != | condition = var.a == var.b\n"
 
 func writeAt(t *testing.T, path, text string) {
 	t.Helper()
@@ -562,7 +562,7 @@ fi`)
 
 func TestFilesUnknownExitsTwoNamingTheFile(t *testing.T) {
 	module := t.TempDir()
-	if err := os.WriteFile(filepath.Join(module, "v.tf"), []byte("variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(module, "v.tf"), []byte("variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(module, "tests"), 0o700); err != nil {
@@ -584,7 +584,7 @@ func TestFilesUnknownExitsTwoNamingTheFile(t *testing.T) {
 
 func TestListHonoursFiles(t *testing.T) {
 	module := t.TempDir()
-	body := []byte("variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n")
+	body := []byte("variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n")
 	for _, f := range []string{"a.tf", "b.tf"} {
 		if err := os.WriteFile(filepath.Join(module, f), body, 0o600); err != nil {
 			t.Fatal(err)
@@ -717,7 +717,7 @@ func TestRunWithoutUsableCacheDirWarnsOnce(t *testing.T) {
 
 func TestRunOperatorsGroups(t *testing.T) {
 	module := t.TempDir()
-	writeAt(t, filepath.Join(module, "v.tf"), "variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n")
+	writeAt(t, filepath.Join(module, "v.tf"), "variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n")
 	list := func(args ...string) (int, string, string) {
 		var out, errOut strings.Builder
 		code := run(append(append([]string{"--list", "-q"}, args...), module), &out, &errOut)
@@ -925,7 +925,7 @@ func TestRenderSortsSurvivedInvalidAndTimeoutByFileThenLine(t *testing.T) {
 func operatorModule(t *testing.T, cfg string) string {
 	t.Helper()
 	module := t.TempDir()
-	writeAt(t, filepath.Join(module, "v.tf"), "variable \"a\" {\n  validation {\n    condition = var.a == 1\n    error_message = \"x\"\n  }\n}\n"+
+	writeAt(t, filepath.Join(module, "v.tf"), "variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n"+
 		"resource \"r\" \"x\" {\n  encrypted = true\n  my_flag = true\n}\n")
 	if cfg != "" {
 		writeAt(t, filepath.Join(module, ".tfmutate.hcl"), cfg)
