@@ -30,6 +30,7 @@ type Service struct {
 	Changes     domain.ChangeDetector
 	Equivalents domain.EquivalentsRepository
 	ReadFiles   func(module string) (map[string][]byte, error)
+	ReadTests   func(module string) (map[string][]byte, error)
 	ListTests   func(module string) ([]string, error)
 
 	// Cache is nil when the verdict cache is disabled.
