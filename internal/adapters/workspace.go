@@ -87,47 +87,72 @@ func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string) (string,
 	if f.ready[abs] {
 		return template, nil
 	}
-	if err := os.RemoveAll(template); err != nil {
+	if err := f.copyTemplate(abs, template); err != nil {
 		return "", err
 	}
+	if err := f.initTemplate(ctx, template); err != nil {
+		return "", err
+	}
+	validates, err := f.templateValidates(ctx, template)
+	if err != nil {
+		return "", err
+	}
+	f.markReady(abs, validates)
+	return template, nil
+}
+
+func (f *RunnerFactory) copyTemplate(abs, template string) error {
+	if err := os.RemoveAll(template); err != nil {
+		return err
+	}
 	if err := copyTree(abs, template); err != nil {
-		return "", fmt.Errorf("copy %s: %w", abs, err)
+		return fmt.Errorf("copy %s: %w", abs, err)
 	}
 	if f.Isolate {
-		if err := IsolateRuns(filepath.Join(template, "tests")); err != nil {
-			return "", err
-		}
+		return IsolateRuns(filepath.Join(template, "tests"))
 	}
+	return nil
+}
+
+func (f *RunnerFactory) initTemplate(ctx context.Context, template string) error {
 	code, out, err := f.Terraform.Run(ctx, template, "init", "-backend=false", "-input=false")
 	if err != nil {
-		return "", fmt.Errorf("terraform init in %s: %w", template, err)
+		return fmt.Errorf("terraform init in %s: %w", template, err)
 	}
 	if code != 0 {
-		return "", fmt.Errorf("terraform init in %s failed (exit %d):\n%s",
+		return fmt.Errorf("terraform init in %s failed (exit %d):\n%s",
 			template, code, tail(out, initTailLines))
 	}
-	// One validate of the unmutated module tells whether a failing validate
-	// can ever mean "broken mutant" here.
+	return nil
+}
+
+// templateValidates runs one validate of the unmutated module, which tells
+// whether a failing validate can ever mean "broken mutant" here.
+func (f *RunnerFactory) templateValidates(ctx context.Context, template string) (bool, error) {
 	vctx := ctx
 	if f.Timeout > 0 {
 		var cancel context.CancelFunc
 		vctx, cancel = context.WithTimeout(ctx, f.Timeout)
 		defer cancel()
 	}
-	vcode, _, err := f.Terraform.Run(vctx, template, "validate", "-json", "-no-color")
+	code, _, err := f.Terraform.Run(vctx, template, "validate", "-json", "-no-color")
 	if err != nil {
-		return "", fmt.Errorf("terraform validate in %s: %w", template, err)
+		return false, fmt.Errorf("terraform validate in %s: %w", template, err)
 	}
+	return code == 0, nil
+}
+
+// markReady records a built template; the caller holds f.mu.
+func (f *RunnerFactory) markReady(abs string, validates bool) {
 	if f.ready == nil {
 		f.ready = map[string]bool{}
 		f.validates = map[string]bool{}
 	}
 	f.ready[abs] = true
-	f.validates[abs] = vcode == 0
-	if vcode != 0 && f.Warn != nil {
+	f.validates[abs] = validates
+	if !validates && f.Warn != nil {
 		f.Warn(filepath.Base(abs) + ": does not validate standalone; INVALID detection off")
 	}
-	return template, nil
 }
 
 func tail(out []byte, n int) string {
@@ -200,18 +225,14 @@ type workspace struct {
 func (w *workspace) Run(ctx context.Context,
 	r *domain.Replacement) (res domain.TestRunResult, err error) {
 	if r != nil {
-		target := filepath.Join(w.dir, r.File)
-		original, rerr := os.ReadFile(target)
-		if rerr != nil {
-			return res, rerr
-		}
+		restore, aerr := w.apply(r)
 		defer func() {
-			if rerr := os.WriteFile(target, original, 0o644); rerr != nil {
-				err = errors.Join(err, fmt.Errorf("restore %s: %w", target, rerr))
+			if rerr := restore(); rerr != nil {
+				err = errors.Join(err, rerr)
 			}
 		}()
-		if werr := os.WriteFile(target, []byte(r.Text), 0o644); werr != nil {
-			return res, werr
+		if aerr != nil {
+			return res, aerr
 		}
 	}
 	runCtx := ctx
@@ -224,43 +245,86 @@ func (w *workspace) Run(ctx context.Context,
 	if r != nil && !w.isolated {
 		stop = isFailedTestRun
 	}
-	code, out, stopped, rerr := w.terraform.RunUntil(runCtx, w.dir, stop, "test", "-json", "-no-color")
-	if stopped && errors.Is(rerr, context.DeadlineExceeded) {
-		rerr = nil // the verdict (killed) was known before the timeout hit
+	suite, err := w.exec(ctx, runCtx, stop, "test", "-json", "-no-color")
+	if err != nil {
+		return res, err
 	}
-	switch {
-	case ctx.Err() != nil:
-		return res, ctx.Err()
-	case errors.Is(rerr, context.DeadlineExceeded):
+	if suite.timedOut {
 		return domain.TestRunResult{TimedOut: true}, nil
-	case rerr != nil:
-		return res, rerr
 	}
-	failing := ParseTestJSON(out)
-	if !stopped && code == 0 {
+	failing := ParseTestJSON(suite.out)
+	if !suite.stopped && suite.code == 0 {
 		return domain.TestRunResult{Passed: true, FailingTests: failing}, nil
 	}
 	killed := domain.TestRunResult{FailingTests: failing}
-	// A failing mutant run in which no run has status fail only has errors:
-	// terraform reports a broken configuration as a run with status error, so
-	// the mutant is either detected (an error a test provokes) or simply
-	// broken. The mutated file is still in place (restored by the defer), so
-	// ask validate, but only when the unmutated module validates. This costs
-	// one extra validate per such mutant. A baseline (r == nil) is never
-	// classified.
-	if r == nil || !w.validates || hasAssertionFailure(out) {
+	if r == nil || !w.validates || hasAssertionFailure(suite.out) {
 		return killed, nil
 	}
-	vcode, _, _, verr := w.terraform.RunUntil(runCtx, w.dir, nil, "validate", "-json", "-no-color")
+	return w.classifyBroken(ctx, runCtx, killed)
+}
+
+// apply writes the replacement and returns the func that restores the
+// original file; restore is never nil, and is a no-op if nothing was written.
+func (w *workspace) apply(r *domain.Replacement) (restore func() error, err error) {
+	restore = func() error { return nil }
+	target := filepath.Join(w.dir, r.File)
+	original, err := os.ReadFile(target)
+	if err != nil {
+		return restore, err
+	}
+	restore = func() error {
+		if err := os.WriteFile(target, original, 0o644); err != nil {
+			return fmt.Errorf("restore %s: %w", target, err)
+		}
+		return nil
+	}
+	return restore, os.WriteFile(target, []byte(r.Text), 0o644)
+}
+
+// suiteRun is the outcome of one terraform invocation; timedOut means the
+// invocation hit the run timeout and has no other fields.
+type suiteRun struct {
+	code     int
+	out      []byte
+	stopped  bool
+	timedOut bool
+}
+
+// exec runs terraform in the workspace and maps a timeout to timedOut, a
+// cancelled parent context or an infrastructure failure to an error.
+func (w *workspace) exec(ctx, runCtx context.Context, stop func([]byte) bool,
+	args ...string) (suiteRun, error) {
+	code, out, stopped, err := w.terraform.RunUntil(runCtx, w.dir, stop, args...)
+	if stopped && errors.Is(err, context.DeadlineExceeded) {
+		err = nil // the verdict (killed) was known before the timeout hit
+	}
 	switch {
 	case ctx.Err() != nil:
-		return res, ctx.Err()
-	case errors.Is(verr, context.DeadlineExceeded):
-		return domain.TestRunResult{TimedOut: true}, nil
-	case verr != nil:
-		return res, verr
+		return suiteRun{}, ctx.Err()
+	case errors.Is(err, context.DeadlineExceeded):
+		return suiteRun{timedOut: true}, nil
+	case err != nil:
+		return suiteRun{}, err
 	}
-	if vcode != 0 {
+	return suiteRun{code: code, out: out, stopped: stopped}, nil
+}
+
+// classifyBroken handles a failing mutant run in which no run has status fail
+// and so only has errors: terraform reports a broken configuration as a run
+// with status error, so the mutant is either detected (an error a test
+// provokes) or simply broken. The mutated file is still in place (restored by
+// Run's defer), so ask validate, but only when the unmutated module validates.
+// This costs one extra validate per such mutant. A baseline (r == nil) is
+// never classified.
+func (w *workspace) classifyBroken(ctx, runCtx context.Context,
+	killed domain.TestRunResult) (domain.TestRunResult, error) {
+	v, err := w.exec(ctx, runCtx, nil, "validate", "-json", "-no-color")
+	switch {
+	case err != nil:
+		return domain.TestRunResult{}, err
+	case v.timedOut:
+		return domain.TestRunResult{TimedOut: true}, nil
+	case v.code != 0:
 		return domain.TestRunResult{Invalid: true}, nil
 	}
 	return killed, nil
