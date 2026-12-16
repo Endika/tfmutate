@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/Endika/tfmutate/compare/v1.0.2...v1.1.0) (2026-12-16)
+
+
+### Features
+
+* **operators:** swap condition operators on the AST so they need no surrounding spaces ([46397bd](https://github.com/Endika/tfmutate/commit/46397bd0b5691e3202f07e37e6e6e2e2fe9c31d3))
+
 ## [1.0.2](https://github.com/Endika/tfmutate/compare/v1.0.1...v1.0.2) (2026-12-16)
 
 
