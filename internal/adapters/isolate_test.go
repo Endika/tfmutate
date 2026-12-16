@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,56 @@ func TestIsolateRunsStripsUnlabelledRunFromHeader(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(dir, "a__x.tftest.hcl"))
 	if want := "\n\n\nrun \"x\" {\n}\n"; string(got) != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func isolatedText(t *testing.T, src, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "c.tftest.hcl"), src)
+	if err := IsolateRuns(dir); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestIsolateRunsKeepsRunsReferencedDirectlyAndTransitively(t *testing.T) {
+	src := "run \"a\" {\n  variables { n = 1 }\n}\n\n" +
+		"run \"b\" {\n  variables { n = run.a.out }\n}\n\n" +
+		"run \"c\" {\n  assert {\n    condition = run.b.out == 1\n    error_message = \"x\"\n  }\n}\n\n" +
+		"run \"d\" {\n}\n"
+	got := isolatedText(t, src, "c__c.tftest.hcl")
+	ia, ib, ic := strings.Index(got, `run "a"`), strings.Index(got, `run "b"`), strings.Index(got, `run "c"`)
+	if ia < 0 || ib < ia || ic < ib || strings.Contains(got, `run "d"`) {
+		t.Fatalf("want a, b, c in order and no d, got %q", got)
+	}
+}
+
+func TestIsolateRunsOrdersDependenciesByFileNotByReference(t *testing.T) {
+	src := "run \"a\" {\n}\n\nrun \"b\" {\n}\n\nrun \"c\" {\n  variables { x = run.b.o + run.a.o }\n}\n"
+	got := isolatedText(t, src, "c__c.tftest.hcl")
+	if ia, ib := strings.Index(got, `run "a"`), strings.Index(got, `run "b"`); ia < 0 || ib < ia {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestIsolateRunsWithoutReferencesIsUnchanged(t *testing.T) {
+	got := isolatedText(t, "run \"a\" {\n}\n\nrun \"b\" {\n  variables { x = var.run }\n}\n", "c__b.tftest.hcl")
+	if exp := "\n\n\n\n" + "run \"b\" {\n  variables { x = var.run }\n}" + "\n"; got != exp {
+		t.Fatalf("got %q, want %q", got, exp)
+	}
+}
+
+func TestIsolateRunsRejectsNameCollisions(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.tftest.hcl"), "run \"b\" {\n}\n")
+	writeFile(t, filepath.Join(dir, "a__b.tftest.hcl"), "run \"x\" {\n}\n")
+	err := IsolateRuns(dir)
+	if err == nil || !strings.Contains(err.Error(), "a.tftest.hcl") || !strings.Contains(err.Error(), "a__b.tftest.hcl") {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -1010,3 +1010,23 @@ func TestRealTerraformOnModuleWithLocalSibling(t *testing.T) {
 		t.Fatalf("baseline %+v %v", base, err)
 	}
 }
+
+// A run that reads another run's outputs must still be valid once isolated.
+func TestRealTerraformIsolatedChainedRunsBaselinePasses(t *testing.T) {
+	if _, err := exec.LookPath("terraform"); err != nil {
+		t.Skip("terraform not on PATH")
+	}
+	module := filepath.Join(t.TempDir(), "chained-runs")
+	if err := copyTree(filepath.Join("testdata", "chained-runs"), module); err != nil {
+		t.Fatal(err)
+	}
+	f := &RunnerFactory{ScratchRoot: t.TempDir(), Timeout: 2 * time.Minute, Isolate: true}
+	r, err := f.Create(context.Background(), module, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := r.Run(context.Background(), nil)
+	if err != nil || !base.Passed {
+		t.Fatalf("baseline %+v %v", base, err)
+	}
+}
