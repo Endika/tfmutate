@@ -1,9 +1,10 @@
 // Command tfmutate mutation-tests Terraform modules: it applies small changes
-// to the .tf files, in four operator groups (core: validations and
+// to the .tf files, in five operator groups (core: validations and
 // preconditions; security: security attributes and encryption; tags: tag maps
 // and prefixed tag keys; contract: postconditions, checks, asserts and
-// nullable), and checks that `terraform test` detects each one. A mutant that
-// fails `terraform validate` is reported as INVALID, not killed or survived.
+// nullable; logic: ternaries, operators outside conditions, depends_on and
+// ignore_changes), and checks that `terraform test` detects each one. A mutant
+// that fails `terraform validate` is reported as INVALID, not killed or survived.
 // Project settings live in an optional .tfmutate.hcl.
 package main
 

@@ -90,7 +90,7 @@ func tokenSwaps(pairs ...[3]string) domain.Operator {
 // Catalog returns every named operator, in the fixed order in which they run:
 // by group, in the order of allGroups, and within a group by position.
 func Catalog() []Spec {
-	return slices.Concat(coreSpecs(), securitySpecs(), tagSpecs(), contractSpecs())
+	return slices.Concat(coreSpecs(), securitySpecs(), tagSpecs(), contractSpecs(), logicSpecs())
 }
 
 // mergeUnique returns the items of base followed by those of more, each once.

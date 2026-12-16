@@ -39,7 +39,7 @@ func TestCatalogInvariants(t *testing.T) {
 			t.Errorf("%s: %d swaps lists", s.Name, swaps)
 		}
 	}
-	if got := strings.Join(groups, ","); got != "core,security,tags,contract" {
+	if got := strings.Join(groups, ","); got != "core,security,tags,contract,logic" {
 		t.Errorf("groups %s", got)
 	}
 }

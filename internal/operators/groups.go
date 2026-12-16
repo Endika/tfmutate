@@ -16,11 +16,12 @@ const (
 	GroupSecurity Group = "security"
 	GroupTags     Group = "tags"
 	GroupContract Group = "contract"
+	GroupLogic    Group = "logic"
 )
 
 // allGroups is the fixed order of the groups: "all" expands to it and the
 // catalog lists its operators in it.
-var allGroups = []Group{GroupCore, GroupSecurity, GroupTags, GroupContract}
+var allGroups = []Group{GroupCore, GroupSecurity, GroupTags, GroupContract, GroupLogic}
 
 // ValidGroups lists the accepted group names, in order, plus the "all" shorthand.
 func ValidGroups() []string {
@@ -77,7 +78,7 @@ type Options struct {
 }
 
 // ForGroups returns the default operators of the groups, always in catalog
-// order (core, security, tags, contract) regardless of the argument's order.
+// order (core, security, tags, contract, logic) regardless of the argument's order.
 func ForGroups(groups []Group, opts Options) []domain.Operator {
 	// Resolve fails only on overrides, and there are none here.
 	ops, _ := Resolve(groups, nil, opts)
