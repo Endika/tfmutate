@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/Endika/tfmutate/compare/v0.1.2...v0.1.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **adapters:** check the parsed file and its body type before reading run blocks ([dd01e34](https://github.com/Endika/tfmutate/commit/dd01e3465aea40409207c849c546650f650e94d0))
+
 ## [0.1.2](https://github.com/Endika/tfmutate/compare/v0.1.1...v0.1.2) (2026-12-16)
 
 
