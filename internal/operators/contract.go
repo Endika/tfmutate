@@ -7,7 +7,6 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/zclconf/go-cty/cty"
 
 	"github.com/Endika/tfmutate/internal/domain"
 )
@@ -66,18 +65,17 @@ type variableAttr struct {
 // variableAttrs returns the attribute called attr of every top-level variable
 // block that has it, ordered by offset.
 func variableAttrs(src []byte, file, attr string) ([]variableAttr, error) {
-	root, err := parseBody(src, file)
+	var out []variableAttr
+	err := walkFile(src, file, func(at site) {
+		if at.depth != 1 || at.parentType() != "variable" || len(at.parent.Labels) != 1 {
+			return
+		}
+		if a, ok := at.body.Attributes[attr]; ok {
+			out = append(out, variableAttr{at.parent.Labels[0], a})
+		}
+	})
 	if err != nil {
 		return nil, err
-	}
-	var out []variableAttr
-	for _, blk := range root.Blocks {
-		if blk.Type != "variable" || len(blk.Labels) != 1 {
-			continue
-		}
-		if a, ok := blk.Body.Attributes[attr]; ok {
-			out = append(out, variableAttr{blk.Labels[0], a})
-		}
 	}
 	sortByOffset(out, func(v variableAttr) int { return v.attr.SrcRange.Start.Byte })
 	return out, nil
@@ -95,15 +93,10 @@ func (VariableDefaultFlip) Mutate(file string, src []byte) ([]domain.Mutant, err
 	}
 	var out []domain.Mutant
 	for _, v := range vars {
-		lit, ok := v.attr.Expr.(*hclsyntax.LiteralValueExpr)
-		if !ok || lit.Val.Type() != cty.Bool {
+		r, repl, ok := boolFlip(v.attr.Expr)
+		if !ok {
 			continue
 		}
-		repl := "true"
-		if lit.Val.True() {
-			repl = "false"
-		}
-		r := lit.Range()
 		desc := fmt.Sprintf("flip default of variable %q", v.name)
 		out = append(out, attrMutant(file, src, v.attr, desc,
 			splice(src, r.Start.Byte, r.End.Byte, repl)))
@@ -172,10 +165,10 @@ func (TypeLoosening) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	}
 	var out []domain.Mutant
 	for _, v := range vars {
-		r := v.attr.Expr.Range()
-		if string(src[r.Start.Byte:r.End.Byte]) == "any" {
+		if hcl.ExprAsKeyword(v.attr.Expr) == "any" {
 			continue
 		}
+		r := v.attr.Expr.Range()
 		out = append(out, attrMutant(file, src, v.attr, fmt.Sprintf("loosen type of variable %q", v.name),
 			splice(src, r.Start.Byte, r.End.Byte, "any")))
 	}
