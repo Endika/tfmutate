@@ -20,7 +20,9 @@ func logicSpecs() []Spec {
 		},
 		{
 			Name: "expression_operator_swap", Group: GroupLogic, OnByDefault: true,
-			Build: func(Settings) domain.Operator { return ExpressionOperatorSwap{} },
+			Build: func(Settings) domain.Operator {
+				return BinaryOperatorSwap{Swaps: binarySwaps, InCondition: false}
+			},
 		},
 		{
 			Name: "remove_depends_on", Group: GroupLogic, OnByDefault: true,
@@ -134,22 +136,22 @@ func (TernarySwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	return out, nil
 }
 
-// binaryTokens are the lexer tokens of the operators in binarySwaps.
-var binaryTokens = func() []hclsyntax.TokenType {
+// binaryTokens returns the lexer tokens of the swaps.
+func binaryTokens(swaps []binarySwap) []hclsyntax.TokenType {
 	var kinds []hclsyntax.TokenType
-	for _, s := range binarySwaps {
+	for _, s := range swaps {
 		kinds = append(kinds, s.token)
 	}
 	return kinds
-}()
+}
 
-// binarySwapOf returns the swap of the operation, if it has one.
-func binarySwapOf(op *hclsyntax.Operation) (binarySwap, bool) {
-	i := slices.IndexFunc(binarySwaps, func(s binarySwap) bool { return s.op == op })
+// swapOf returns the swap of the operation, if the table has one.
+func swapOf(swaps []binarySwap, op *hclsyntax.Operation) (binarySwap, bool) {
+	i := slices.IndexFunc(swaps, func(s binarySwap) bool { return s.op == op })
 	if i < 0 {
 		return binarySwap{}, false
 	}
-	return binarySwaps[i], true
+	return swaps[i], true
 }
 
 // offsetMutant is a mutant with the offset of the edit that makes it.
@@ -168,24 +170,26 @@ func operatorToken(toks []token, kind hclsyntax.TokenType, from, to int) (token,
 	return token{}, false
 }
 
-// ExpressionOperatorSwap applies the swaps of compare_swap and boolean_swap to
-// the binary operators found outside the condition attributes, which core
-// already covers. It edits the operator token itself, so nothing inside a
-// string or comment is touched.
-type ExpressionOperatorSwap struct{}
+// BinaryOperatorSwap replaces the binary operators listed in Swaps, inside the
+// condition attributes when InCondition is set and outside them otherwise. It
+// edits the operator token itself, so spacing does not matter and nothing
+// inside a string or comment is touched.
+type BinaryOperatorSwap struct {
+	Swaps       []binarySwap
+	InCondition bool
+}
 
 // Mutate implements domain.Operator.
-func (ExpressionOperatorSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
-	nodes, err := expressionNodes[*hclsyntax.BinaryOpExpr](src, file,
-		func(a *hclsyntax.Attribute) bool { return a.Name != conditionAttr })
+func (o BinaryOperatorSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
+	nodes, err := o.nodes(src, file)
 	if err != nil {
 		return nil, err
 	}
-	toks := lex(src, file, binaryTokens...)
+	toks := lex(src, file, binaryTokens(o.Swaps)...)
 	var hits []offsetMutant
 	for _, n := range nodes {
-		// Arithmetic and the like have no swap.
-		if sw, ok := binarySwapOf(n.Op); ok {
+		// Operators outside the table (arithmetic and the like) have no swap.
+		if sw, ok := swapOf(o.Swaps, n.Op); ok {
 			from, to := n.LHS.Range().End.Byte, n.RHS.Range().Start.Byte
 			if t, found := operatorToken(toks, sw.token, from, to); found {
 				hits = append(hits, offsetMutant{t.Start, newMutant(src, file, t.Start,
@@ -201,6 +205,16 @@ func (ExpressionOperatorSwap) Mutate(file string, src []byte) ([]domain.Mutant, 
 		out = append(out, h.m)
 	}
 	return out, nil
+}
+
+// nodes returns the binary operations on the side of the condition attributes
+// the operator works on.
+func (o BinaryOperatorSwap) nodes(src []byte, file string) ([]*hclsyntax.BinaryOpExpr, error) {
+	if o.InCondition {
+		return conditionNodes[*hclsyntax.BinaryOpExpr](src, file)
+	}
+	return expressionNodes[*hclsyntax.BinaryOpExpr](src, file,
+		func(a *hclsyntax.Attribute) bool { return a.Name != conditionAttr })
 }
 
 // IgnoreChangesRemoval removes, one at a time, each element of the list of an

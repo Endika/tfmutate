@@ -131,8 +131,6 @@ attribute and also the literal key of an object (as in
   `remove_depends_on` only touches `data` and `module` blocks: on a resource
   it is always equivalent. `ignore_changes_removal` is opt-in because only an
   `apply` followed by another `run` that changes the attribute kills it.
-- **spacing.** Operators inside `condition` need spaces around them (`a == b`,
-  not `a==b`); the text-based operators do not mutate the other form.
 
 A mutant that breaks `terraform validate` is reported as `INVALID` and counts
 as neither killed nor survived.

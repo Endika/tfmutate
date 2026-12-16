@@ -2,6 +2,7 @@ package operators_test
 
 import (
 	"regexp"
+	"testing"
 
 	"github.com/Endika/tfmutate/internal/domain"
 	"github.com/Endika/tfmutate/internal/operators"
@@ -21,4 +22,14 @@ func forGroups(groups []operators.Group, opts operators.Options) []domain.Operat
 		panic(err) // no overrides, so Resolve cannot fail
 	}
 	return ops
+}
+
+// specOp builds the operator of the named catalog entry with its defaults.
+func specOp(t *testing.T, name string) domain.Operator {
+	t.Helper()
+	spec, ok := operators.Lookup(name)
+	if !ok {
+		t.Fatalf("unknown operator %q", name)
+	}
+	return spec.Build(operators.Settings{})
 }
