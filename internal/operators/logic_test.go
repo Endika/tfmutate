@@ -250,7 +250,7 @@ func TestLogicGroup(t *testing.T) {
 	if vg[len(vg)-2] != "logic" || vg[len(vg)-1] != "all" {
 		t.Errorf("valid groups %v", vg)
 	}
-	if len(operators.ForGroups([]operators.Group{operators.GroupCore}, operators.Options{})) !=
+	if len(forGroups([]operators.Group{operators.GroupCore}, operators.Options{})) !=
 		len(coreOps()) {
 		t.Error("core changed")
 	}

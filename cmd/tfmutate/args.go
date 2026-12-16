@@ -105,7 +105,7 @@ configuration file:
   project settings (the nearest file wins; files are not merged). Every field
   is optional and an explicit flag wins over it:
 
-    operators    = ["core"]                  # groups: core, security, tags, contract, logic, all
+    operators    = ["core", "security"]      # groups: core, security, tags, contract, logic, all
     tag_prefixes = ["org:"]                  # omitted: detected; []: no prefix rule
     equivalents  = "mutation-equivalents.txt"  # relative to the file itself
     timeout      = "10m"                     # Go duration
@@ -113,7 +113,7 @@ configuration file:
     # One block per operator (see --list-operators for the names). enabled = true
     # turns an operator on even when its group is not selected; enabled = false
     # turns it off. <list> replaces a default list, <list>_extra adds to it.
-    operator "flip_bool" {
+    operator "flip_bool" {                   # these two run when security is selected
       attributes_extra = ["my_flag"]         # extra boolean attributes to flip
     }
     operator "value_swap" {

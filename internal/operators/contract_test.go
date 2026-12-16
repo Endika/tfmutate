@@ -13,7 +13,7 @@ func contractOps() []operators.Group { return []operators.Group{operators.GroupC
 func runContract(t *testing.T, src string) []string {
 	t.Helper()
 	var all []string
-	for _, op := range operators.ForGroups(contractOps(), operators.Options{}) {
+	for _, op := range forGroups(contractOps(), operators.Options{}) {
 		ms := mutate(t, op, src)
 		assertParse(t, ms)
 		for _, m := range ms {

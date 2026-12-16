@@ -130,8 +130,11 @@ func TestParseChangedLinesIgnoresEmptyFileName(t *testing.T) {
 
 func TestEquivalentsRoundTripOfEveryCoreDescription(t *testing.T) {
 	src := "x {\n  condition = a || b && c && d == 5\n}\nz {\n  condition = contains([\"a|b\", \"a||b\", \"a|||b\", \"|\"], v)\n}\ny {\n  condition = contains([\n    join(\"\", [\"y\"]),\n    \"b | c\",\n  ], v) && can(regex(\"^a+b+$\", v))\n}\n"
-	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)},
-		operators.ForGroups([]operators.Group{operators.GroupCore}, operators.Options{}))
+	ops, err := operators.Resolve([]operators.Group{operators.GroupCore}, nil, operators.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)}, ops)
 	if err != nil || len(ms) == 0 {
 		t.Fatalf("mutants %d err %v", len(ms), err)
 	}

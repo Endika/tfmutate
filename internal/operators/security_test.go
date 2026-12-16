@@ -126,7 +126,7 @@ func TestSecurityGroupOrderAndExtra(t *testing.T) {
 }
 
 func TestSecurityOperatorsReportParseErrors(t *testing.T) {
-	for _, op := range operators.ForGroups([]operators.Group{operators.GroupSecurity}, operators.Options{}) {
+	for _, op := range forGroups([]operators.Group{operators.GroupSecurity}, operators.Options{}) {
 		if _, err := op.Mutate("bad.tf", []byte("x {")); err == nil {
 			t.Errorf("%T: want an error for invalid HCL", op)
 		}

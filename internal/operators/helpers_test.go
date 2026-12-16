@@ -11,5 +11,14 @@ func mustRe(s string) *regexp.Regexp { return regexp.MustCompile(s) }
 
 // coreOps returns the operators of the core group with default options.
 func coreOps() []domain.Operator {
-	return operators.ForGroups([]operators.Group{operators.GroupCore}, operators.Options{})
+	return forGroups([]operators.Group{operators.GroupCore}, operators.Options{})
+}
+
+// forGroups returns the default operators of the groups, in catalog order.
+func forGroups(groups []operators.Group, opts operators.Options) []domain.Operator {
+	ops, err := operators.Resolve(groups, nil, opts)
+	if err != nil {
+		panic(err) // no overrides, so Resolve cannot fail
+	}
+	return ops
 }
