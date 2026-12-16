@@ -132,36 +132,75 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 		report.Outcomes = outcomes
 		return report, nil
 	}
-	// Created in sequence: the first Create builds the module template (one
-	// terraform init); the rest only link it.
 	workers := max(1, min(opts.Jobs, len(pending)))
-	runners := make([]domain.TestRunner, workers)
-	for n := range runners {
-		if runners[n], err = s.Runners.Create(ctx, module, n); err != nil {
-			if cerr := ctx.Err(); cerr != nil {
-				return domain.Report{}, cerr
-			}
-			return domain.Report{}, fmt.Errorf("%s: %w", name, err)
-		}
-	}
-	if err := ctx.Err(); err != nil {
+	runners, err := s.createRunners(ctx, module, name, workers)
+	if err != nil {
 		return domain.Report{}, err
 	}
-	base, err := runners[0].Run(ctx, nil)
+	if err := runBaseline(ctx, runners[0], name); err != nil {
+		return domain.Report{}, err
+	}
+	b := batch{
+		name: name, mutants: mutants, pending: pending, keys: keys,
+		outcomes: outcomes, progress: progress, opts: opts,
+	}
+	if err := s.runPending(ctx, b, runners); err != nil {
+		return domain.Report{}, err
+	}
+	report.Outcomes = outcomes
+	return report, nil
+}
+
+// createRunners creates n runners in sequence: the first Create builds the
+// module template (one terraform init); the rest only link it.
+func (s Service) createRunners(ctx context.Context, module, name string,
+	n int) ([]domain.TestRunner, error) {
+	runners := make([]domain.TestRunner, n)
+	for w := range runners {
+		var err error
+		if runners[w], err = s.Runners.Create(ctx, module, w); err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return runners, ctx.Err()
+}
+
+// runBaseline checks that the unmutated suite passes.
+func runBaseline(ctx context.Context, runner domain.TestRunner, name string) error {
+	base, err := runner.Run(ctx, nil)
 	// A cancelled run may report a failed baseline; the cancellation wins.
 	if cerr := ctx.Err(); cerr != nil {
-		return domain.Report{}, cerr
+		return cerr
 	}
 	if err != nil {
-		return domain.Report{}, fmt.Errorf("%s: baseline: %w", name, err)
+		return fmt.Errorf("%s: baseline: %w", name, err)
 	}
 	switch {
 	case base.TimedOut:
-		return domain.Report{}, fmt.Errorf("%s: %w", name, ErrBaselineTimedOut)
+		return fmt.Errorf("%s: %w", name, ErrBaselineTimedOut)
 	case !base.Passed:
-		return domain.Report{}, fmt.Errorf("%s: %w", name, ErrBaselineFailed)
+		return fmt.Errorf("%s: %w", name, ErrBaselineFailed)
 	}
+	return nil
+}
 
+// batch is the work left after the cache lookup: the mutants at the pending
+// indexes are evaluated and their outcomes stored in outcomes.
+type batch struct {
+	name     string
+	mutants  []domain.Mutant
+	pending  []int
+	keys     []string // nil when the cache is disabled
+	outcomes []domain.Outcome
+	progress *progress
+	opts     Options
+}
+
+// runPending evaluates the pending mutants, one lane per runner.
+func (s Service) runPending(ctx context.Context, b batch, runners []domain.TestRunner) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
@@ -170,49 +209,55 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 		errOnce  sync.Once
 		firstErr error
 	)
+	workers := len(runners)
 	// One lane per worker: each workspace evaluates its mutants sequentially.
 	for n, runner := range runners {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for k := n; k < len(pending); k += workers {
-				i := pending[k]
+			for k := n; k < len(b.pending); k += workers {
+				i := b.pending[k]
 				if runCtx.Err() != nil {
 					return
 				}
 				res, err := runner.Run(runCtx,
-					&domain.Replacement{File: mutants[i].File, Text: mutants[i].MutatedText})
+					&domain.Replacement{File: b.mutants[i].File, Text: b.mutants[i].MutatedText})
 				if err != nil {
-					errOnce.Do(func() { firstErr = fmt.Errorf("%s: %s: %w", name, mutants[i].Location(), err) })
+					errOnce.Do(func() {
+						firstErr = fmt.Errorf("%s: %s: %w", b.name, b.mutants[i].Location(), err)
+					})
 					cancel()
 					return
 				}
-				outcomes[i] = domain.OutcomeFrom(mutants[i], res)
-				// A timeout says more about the machine than about the mutant.
-				if keys != nil && !outcomes[i].TimedOut {
-					o := outcomes[i]
-					v := domain.Verdict{Killed: o.Killed, Invalid: o.Invalid, KilledBy: o.KilledBy}
-					if err := s.Cache.Verdicts.Put(keys[i], v); err != nil && opts.OnWarning != nil {
-						warnOnce.Do(func() {
-							opts.OnWarning(fmt.Errorf("cache: %s: %w", mutants[i].Location(), err))
-						})
-					}
+				b.outcomes[i] = domain.OutcomeFrom(b.mutants[i], res)
+				if err := s.remember(b, i); err != nil && b.opts.OnWarning != nil {
+					warnOnce.Do(func() { b.opts.OnWarning(err) })
 				}
 				if runCtx.Err() == nil {
-					progress.report(outcomes[i])
+					b.progress.report(b.outcomes[i])
 				}
 			}
 		}()
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return domain.Report{}, err
+		return err
 	}
-	if firstErr != nil {
-		return domain.Report{}, firstErr
+	return firstErr
+}
+
+// remember stores the verdict of mutant i unless the cache is disabled.
+func (s Service) remember(b batch, i int) error {
+	o := b.outcomes[i]
+	// A timeout says more about the machine than about the mutant.
+	if b.keys == nil || o.TimedOut {
+		return nil
 	}
-	report.Outcomes = outcomes
-	return report, nil
+	v := domain.Verdict{Killed: o.Killed, Invalid: o.Invalid, KilledBy: o.KilledBy}
+	if err := s.Cache.Verdicts.Put(b.keys[i], v); err != nil {
+		return fmt.Errorf("cache: %s: %w", o.Mutant.Location(), err)
+	}
+	return nil
 }
 
 // lookup fills outcomes (and reports progress) for the mutants whose verdict
