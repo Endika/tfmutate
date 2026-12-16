@@ -37,12 +37,8 @@ type BlockRemoval struct {
 
 // Mutate implements domain.Operator.
 func (o BlockRemoval) Mutate(file string, src []byte) ([]domain.Mutant, error) {
-	keywords := o.Keywords
-	if keywords == nil {
-		keywords = []string{"validation", "precondition"}
-	}
 	var out []domain.Mutant
-	for _, kw := range keywords {
+	for _, kw := range o.Keywords {
 		spans, err := ScopedBlockSpans(src, file, kw, o.Scope)
 		if err != nil {
 			return nil, err
@@ -185,4 +181,71 @@ func GenerateMutants(files map[string][]byte, ops []domain.Operator) ([]domain.M
 		}
 	}
 	return out, nil
+}
+
+// coreSpecs returns the core group of the catalog.
+func coreSpecs() []Spec {
+	return []Spec{
+		{
+			Name: "remove_validation", Group: GroupCore, OnByDefault: true,
+			Lists: []ListSpec{{Name: "blocks", Default: []string{"validation", "precondition"}}},
+			Build: func(s Settings) domain.Operator {
+				return BlockRemoval{Keywords: s.Lists["blocks"]}
+			},
+		},
+		{
+			Name: "compare_swap", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator {
+				return tokenSwaps(
+					[3]string{` == `, " != ", "== -> !="},
+					[3]string{` != `, " == ", "!= -> =="},
+					[3]string{` <= `, " > ", "<= -> >"},
+					[3]string{` >= `, " < ", ">= -> <"},
+					[3]string{` > `, " >= ", "> -> >="},
+					[3]string{` < `, " <= ", "< -> <="},
+				)
+			},
+		},
+		{
+			Name: "boolean_swap", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator {
+				return tokenSwaps(
+					[3]string{` && `, " || ", "&& -> ||"},
+					[3]string{` \|\| `, " && ", "|| -> &&"},
+				)
+			},
+		},
+		{
+			Name: "quantifier_swap", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator {
+				return tokenSwaps([3]string{`\balltrue\(`, "anytrue(", "alltrue -> anytrue"})
+			},
+		},
+		{
+			Name: "negate_call", Group: GroupCore, OnByDefault: true,
+			Lists: []ListSpec{{Name: "functions", Default: []string{"contains"}}},
+			Build: func(s Settings) domain.Operator {
+				var ops multiOp
+				for _, fn := range s.Lists["functions"] {
+					ops = append(ops, TokenSwap{
+						Pattern: regexp.MustCompile(regexp.QuoteMeta(fn) + `\(`), Replacement: "!" + fn + "(",
+						Label: fn + " -> !" + fn, NotAfter: `!\w`,
+					})
+				}
+				return ops
+			},
+		},
+		{
+			Name: "remove_negation", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator {
+				return TokenSwap{
+					Pattern: regexp.MustCompile(`![a-z_]+\(`), Replacement: "", Label: "remove !", CutLen: 1,
+				}
+			},
+		},
+		{
+			Name: "regex_bound_shift", Group: GroupCore, OnByDefault: true,
+			Build: func(Settings) domain.Operator { return RegexBoundShift{} },
+		},
+	}
 }

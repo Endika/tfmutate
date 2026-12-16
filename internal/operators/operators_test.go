@@ -232,9 +232,10 @@ func TestMatchesAtStringAndCommentEdges(t *testing.T) {
 	}
 }
 
-func TestBlockRemovalDefaultKeywordsAndEdges(t *testing.T) {
+func TestBlockRemovalKeywordsAndEdges(t *testing.T) {
 	src := "variable \"a\" {\n  validation {\n    condition = true\n  }\n  lifecycle {\n    precondition {\n      condition = true\n    }\n  }\n}\n"
-	ms := mutate(t, operators.BlockRemoval{}, src)
+	both := operators.BlockRemoval{Keywords: []string{"validation", "precondition"}}
+	ms := mutate(t, both, src)
 	if got := descriptions(ms); !eq(got, []string{"remove validation", "remove precondition"}) {
 		t.Fatalf("descriptions %v", got)
 	}
@@ -251,7 +252,7 @@ func TestBlockRemovalDefaultKeywordsAndEdges(t *testing.T) {
 			if c.name == "first line mutant without trailing newline" {
 				ms = mutate(t, operators.TokenSwap{Pattern: mustRe(` == `), Replacement: " != ", Label: "e"}, c.src)
 			} else {
-				ms = mutate(t, operators.BlockRemoval{}, c.src)
+				ms = mutate(t, both, c.src)
 			}
 			if len(ms) != 1 || ms[0].Line != 1 || ms[0].SourceLine != c.source {
 				t.Fatalf("got %+v", ms)

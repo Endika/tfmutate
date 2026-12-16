@@ -124,3 +124,31 @@ func attrMutant(file string, src []byte, a *hclsyntax.Attribute,
 		SourceLine: sourceLine(src, line), MutatedText: mutated,
 	}
 }
+
+// securitySpecs returns the security group of the catalog.
+func securitySpecs() []Spec {
+	return []Spec{
+		{
+			Name: "flip_bool", Group: GroupSecurity, OnByDefault: true,
+			Lists: []ListSpec{{Name: "attributes", Default: securityFlipAttrs}},
+			Build: func(s Settings) domain.Operator {
+				return SecurityFlip{Attrs: mergeUnique(s.Lists["attributes"], s.Opts.SecurityAttributesExtra)}
+			},
+		},
+		{
+			Name: "remove_kms", Group: GroupSecurity, OnByDefault: true,
+			Lists: []ListSpec{{Name: "attributes", Default: securityKMSAttrs}},
+			Build: func(s Settings) domain.Operator {
+				return AttributeRemoval{Attrs: s.Lists["attributes"]}
+			},
+		},
+		{
+			Name: "value_swap", Group: GroupSecurity, OnByDefault: true,
+			Lists: []ListSpec{{Name: "swaps", Kind: KindSwaps, DefaultSwaps: []Swap{
+				{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"},
+				{Attr: "sse_algorithm", From: "aws:kms:dsse", To: "AES256"},
+			}}},
+			Build: func(s Settings) domain.Operator { return ValueSwap{Swaps: s.Swaps} },
+		},
+	}
+}
