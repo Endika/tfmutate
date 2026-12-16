@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/Endika/tfmutate/compare/v1.2.0...v1.3.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** run several modules in one invocation and discover them with --recursive ([d527520](https://github.com/Endika/tfmutate/commit/d52752054c151546490af7ac43b074ad8cfa1cae))
+
 ## [1.2.0](https://github.com/Endika/tfmutate/compare/v1.1.2...v1.2.0) (2026-12-16)
 
 
