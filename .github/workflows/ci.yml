@@ -86,9 +86,15 @@ jobs:
         with:
           terraform_version: "1.15.9"
           terraform_wrapper: false
+      # The pinned version is not published yet in a release pull request.
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "version=$(gh release view --json tagName -q '.tagName | ltrimstr("v")')" >> "$GITHUB_OUTPUT"
       - id: tfmutate
         uses: ./
         with:
+          version: ${{ steps.latest.outputs.version }}
           modules: examples/basic
           args: --no-cache --equivalents examples/equivalents.txt
       - name: the action reports a clean run and a valid JSON file
@@ -103,10 +109,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: |
+      # The pinned version is not published yet in a release pull request.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(gh release view --json tagName -q '.tagName | ltrimstr("v")')"
           home="$(mktemp -d)"
-          HOME="$home" sh install.sh
-          "$home/.local/bin/tfmutate" --version
+          HOME="$home" sh install.sh "$version"
+          "$home/.local/bin/tfmutate" --version | grep -Fx "tfmutate $version"
 
   dependency-review:
     runs-on: ubuntu-latest
