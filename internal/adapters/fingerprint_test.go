@@ -289,3 +289,21 @@ func TestFingerprintCoversTfJSONFiles(t *testing.T) {
 		t.Error("editing a .tf.json file left the fingerprint unchanged")
 	}
 }
+
+func TestFingerprintIgnoresGitMetadata(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"main.tf": "a"})
+	before := fingerprint(t, dir)
+	writeTree(t, dir, map[string]string{
+		".git/HEAD":        "ref: refs/heads/main",
+		".git/index":       "one",
+		"modules/sub/.git": "gitdir: ../../.git/modules/sub",
+	})
+	if fingerprint(t, dir) != before {
+		t.Error("git metadata changed the fingerprint")
+	}
+	writeTree(t, dir, map[string]string{".git/index": "two"})
+	if fingerprint(t, dir) != before {
+		t.Error("a new commit changed the fingerprint")
+	}
+}

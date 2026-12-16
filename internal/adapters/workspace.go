@@ -135,7 +135,8 @@ func tail(out []byte, n int) string {
 	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
 }
 
-// copyTree copies src to dst following symlinks and skipping every .terraform.
+// copyTree copies src to dst following symlinks and skipping every .terraform
+// and .git.
 func copyTree(src, dst string) error {
 	info, err := os.Stat(src)
 	if err != nil {
@@ -152,7 +153,7 @@ func copyTree(src, dst string) error {
 		return err
 	}
 	for _, e := range entries {
-		if e.Name() == ".terraform" {
+		if skipDir(e.Name()) {
 			continue
 		}
 		if err := copyTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {

@@ -21,7 +21,7 @@ import (
 
 // TreeFingerprint hashes the relative paths and contents of every file of a
 // module directory that can change a verdict: tests, the provider lock file and
-// `*.tf.json` files included, `.terraform/` and the state files excluded. CRLF
+// `*.tf.json` files included, `.terraform/`, `.git` and the state files excluded. CRLF
 // is normalised so the hash is the same on every platform. Local modules the
 // module calls through a `./` or `../` source are covered too, recursively,
 // wherever they live, even outside the module's repository; registry and git
@@ -36,8 +36,13 @@ import (
 type TreeFingerprint struct{}
 
 func skipFile(name string) bool {
-	return name == ".terraform.tfstate.lock.info" || strings.Contains(name, ".tfstate")
+	return name == ".git" || name == ".terraform.tfstate.lock.info" ||
+		strings.Contains(name, ".tfstate")
 }
+
+// skipDir reports whether a directory holds nothing a verdict depends on:
+// provider plugins, or git metadata that changes with every commit.
+func skipDir(name string) bool { return name == ".terraform" || name == ".git" }
 
 // Fingerprint returns the hex sha256 of the module tree and of the local
 // modules it depends on.
@@ -75,7 +80,7 @@ func hashTree(h hash.Hash, dir, root, label string) error {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".terraform" {
+			if skipDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
