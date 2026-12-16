@@ -898,3 +898,19 @@ func TestTail(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateSkipsGitMetadata(t *testing.T) {
+	f := factory(t, fakeTerraform(t, "exit 0"))
+	module := newModule(t)
+	writeFile(t, filepath.Join(module, ".git", "HEAD"), "ref: refs/heads/main")
+	writeFile(t, filepath.Join(module, "sub", ".git"), "gitdir: ../.git/modules/sub")
+	if _, err := f.Create(context.Background(), module, 0); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(f.ScratchRoot, "worker-0", "mod")
+	for _, p := range []string{".git", "sub/.git"} {
+		if _, err := os.Stat(filepath.Join(ws, p)); err == nil {
+			t.Fatalf("%s was copied", p)
+		}
+	}
+}
