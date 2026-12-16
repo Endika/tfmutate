@@ -4,7 +4,6 @@ package adapters
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,8 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+
+	"github.com/Endika/tfmutate/internal/domain"
 )
 
 const testSuffix = ".tftest.hcl"
@@ -104,12 +105,12 @@ func runBlocks(src []byte, filename string) ([]runBlock, error) {
 }
 
 // TestIDs returns the test identifiers "<file stem>::<run name>".
-func (ModuleDir) TestIDs(module string) ([]string, error) {
+func (ModuleDir) TestIDs(module string) ([]domain.TestID, error) {
 	paths, err := testFiles(filepath.Join(module, "tests"))
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	var ids []domain.TestID
 	for _, p := range paths {
 		src, err := readNormalized(p)
 		if err != nil {
@@ -124,7 +125,7 @@ func (ModuleDir) TestIDs(module string) ([]string, error) {
 			if b.Name == "" {
 				continue
 			}
-			ids = append(ids, fmt.Sprintf("%s::%s", stem, b.Name))
+			ids = append(ids, domain.NewTestID(stem, b.Name))
 		}
 	}
 	return ids, nil

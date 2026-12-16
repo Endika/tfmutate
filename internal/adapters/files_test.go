@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/Endika/tfmutate/internal/domain"
 )
 
 func writeFile(t *testing.T, path, text string) {
@@ -46,7 +48,7 @@ func TestModuleDirTestIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"a::one", "a::three", "b::two", "c::x"}
+	want := []domain.TestID{"a::one", "a::three", "b::two", "c::x"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

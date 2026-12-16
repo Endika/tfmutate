@@ -141,7 +141,7 @@ fi`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v", res)
 	}
 	if b, _ := os.ReadFile(log); strings.TrimSpace(string(b)) != "test -json -no-color" {
@@ -543,7 +543,7 @@ func TestWorkspaceRunStopsAtFirstFailingTestOfAMutant(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "end")
 	r, _ := runner(t, factory(t, failFastBin(t, marker)))
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "x"})
-	if err != nil || res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if err != nil || res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	time.Sleep(1500 * time.Millisecond)
@@ -556,7 +556,7 @@ func TestWorkspaceRunBaselineIsNeverCutOff(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "end")
 	r, _ := runner(t, factory(t, failFastBin(t, marker)))
 	res, err := r.Run(context.Background(), nil)
-	if err != nil || res.Passed || !reflect.DeepEqual(res.FailingTests, []string{"a::one", "a::two"}) {
+	if err != nil || res.Passed || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one", "a::two"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -570,7 +570,7 @@ func TestWorkspaceRunIsolatedReportsEveryFailure(t *testing.T) {
 	f.Isolate = true
 	r, _ := runner(t, f)
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "x"})
-	if err != nil || res.Passed || !reflect.DeepEqual(res.FailingTests, []string{"a::one", "a::two"}) {
+	if err != nil || res.Passed || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one", "a::two"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -596,7 +596,7 @@ wait
 fi`)
 	r, _ := runner(t, factory(t, bin))
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "x"})
-	if err != nil || res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if err != nil || res.Passed || res.TimedOut || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
@@ -613,7 +613,7 @@ fi`)
 	f.Terraform.killAfter = 2 * time.Second
 	r, _ := runner(t, f)
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "x"})
-	if err != nil || res.TimedOut || res.Passed || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if err != nil || res.TimedOut || res.Passed || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
@@ -665,7 +665,7 @@ func TestWorkspaceRunFailingTestRunSkipsValidate(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "validate")
 	r, _ := runner(t, factory(t, validateBin(t, log, failLine, 1)))
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "mutated\n"})
-	if err != nil || res.Invalid || res.Passed || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if err != nil || res.Invalid || res.Passed || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if _, err := os.Stat(log); err == nil {
@@ -702,7 +702,7 @@ func TestWorkspaceRunStoppedRunSkipsValidate(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "validate")
 	r, _ := runner(t, factory(t, validateBin(t, log, "trap 'exit 1' TERM\n"+failLine+"\nsleep 30 &\nwait", 1)))
 	res, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "mutated\n"})
-	if err != nil || res.Invalid || !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+	if err != nil || res.Invalid || !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if _, err := os.Stat(log); err == nil {
@@ -774,7 +774,7 @@ func TestWorkspaceRunErrorOnlyRunsAreValidated(t *testing.T) {
 			if err != nil || res.Invalid != tc.invalid || res.Passed || res.TimedOut {
 				t.Fatalf("%+v %v", res, err)
 			}
-			if !tc.invalid && !reflect.DeepEqual(res.FailingTests, []string{"a::one"}) {
+			if !tc.invalid && !reflect.DeepEqual(res.FailingTests, []domain.TestID{"a::one"}) {
 				t.Errorf("a detected mutant keeps its failing tests: %+v", res)
 			}
 			if b, _ := os.ReadFile(log); !strings.HasPrefix(string(b), "validate -json -no-color\nmutated-in-place") {

@@ -39,6 +39,13 @@ func EquivalentOf(module string, m Mutant) EquivalentMutant {
 // Equivalents is a set of declared equivalent mutants.
 type Equivalents map[EquivalentMutant]struct{}
 
+// TestID identifies one run block of a test file: "<file stem>::<run name>".
+type TestID string
+
+// NewTestID builds the id of the run named run in the test file whose name,
+// without its extension, is stem.
+func NewTestID(stem, run string) TestID { return TestID(stem + "::" + run) }
+
 // Replacement substitutes the text of one file of a module.
 type Replacement struct{ File, Text string }
 
@@ -49,7 +56,7 @@ type TestRunResult struct {
 	// `terraform validate` rejects the mutated module, so the mutant is broken
 	// rather than detected.
 	Invalid      bool
-	FailingTests []string
+	FailingTests []TestID
 }
 
 // Outcome records whether the suite detected a mutant, and which tests did.
@@ -61,7 +68,7 @@ type Outcome struct {
 	Killed, TimedOut bool
 	// Invalid mutants are neither killed nor survivors: Killed is false.
 	Invalid  bool
-	KilledBy []string
+	KilledBy []TestID
 	Cached   bool // the verdict came from the cache, nothing was run
 }
 
@@ -81,13 +88,13 @@ func OutcomeFrom(m Mutant, r TestRunResult) Outcome {
 // for review, not tests to delete: a test may protect behaviour that the
 // available operators never mutate.
 type KillMatrix struct {
-	Tests []string
-	Kills map[string]map[Mutant]struct{}
+	Tests []TestID
+	Kills map[TestID]map[Mutant]struct{}
 }
 
 // BuildKillMatrix builds the matrix for tests from the outcomes' KilledBy.
-func BuildKillMatrix(tests []string, outcomes []Outcome) KillMatrix {
-	kills := make(map[string]map[Mutant]struct{}, len(tests))
+func BuildKillMatrix(tests []TestID, outcomes []Outcome) KillMatrix {
+	kills := make(map[TestID]map[Mutant]struct{}, len(tests))
 	for _, t := range tests {
 		kills[t] = map[Mutant]struct{}{}
 	}
@@ -107,8 +114,8 @@ func BuildKillMatrix(tests []string, outcomes []Outcome) KillMatrix {
 
 // Duplicates returns groups of tests that detect exactly the same, non-empty
 // set of mutants, in order of first appearance in Tests.
-func (k KillMatrix) Duplicates() [][]string {
-	var groups [][]string
+func (k KillMatrix) Duplicates() [][]TestID {
+	var groups [][]TestID
 	var keys []map[Mutant]struct{}
 	for _, t := range k.Tests {
 		own := k.Kills[t]
@@ -118,12 +125,12 @@ func (k KillMatrix) Duplicates() [][]string {
 		i := slices.IndexFunc(keys, func(key map[Mutant]struct{}) bool { return sameSet(key, own) })
 		if i < 0 {
 			keys = append(keys, own)
-			groups = append(groups, []string{t})
+			groups = append(groups, []TestID{t})
 			continue
 		}
 		groups[i] = append(groups[i], t)
 	}
-	var out [][]string
+	var out [][]TestID
 	for _, g := range groups {
 		if len(g) > 1 {
 			out = append(out, g)
@@ -134,8 +141,8 @@ func (k KillMatrix) Duplicates() [][]string {
 
 // Subsumed returns (test, wider) pairs where the kills of test are a strict
 // subset of those of wider, the first such test in Tests order.
-func (k KillMatrix) Subsumed() [][2]string {
-	var pairs [][2]string
+func (k KillMatrix) Subsumed() [][2]TestID {
+	var pairs [][2]TestID
 	for _, t := range k.Tests {
 		own := k.Kills[t]
 		if len(own) == 0 {
@@ -143,7 +150,7 @@ func (k KillMatrix) Subsumed() [][2]string {
 		}
 		for _, other := range k.Tests {
 			if other != t && len(own) < len(k.Kills[other]) && subset(own, k.Kills[other]) {
-				pairs = append(pairs, [2]string{t, other})
+				pairs = append(pairs, [2]TestID{t, other})
 				break
 			}
 		}
@@ -152,8 +159,8 @@ func (k KillMatrix) Subsumed() [][2]string {
 }
 
 // WithoutKills returns the tests that detect no mutant.
-func (k KillMatrix) WithoutKills() []string {
-	var out []string
+func (k KillMatrix) WithoutKills() []TestID {
+	var out []TestID
 	for _, t := range k.Tests {
 		if len(k.Kills[t]) == 0 {
 			out = append(out, t)
@@ -178,7 +185,7 @@ type Report struct {
 	Module      string
 	Outcomes    []Outcome
 	Equivalents Equivalents
-	Tests       []string
+	Tests       []TestID
 	Scope       string
 }
 
@@ -278,7 +285,7 @@ type ModuleSource interface {
 	// Tests returns {file name: text} of the module's test files.
 	Tests(module string) (map[string][]byte, error)
 	// TestIDs returns the identifiers of the module's test runs.
-	TestIDs(module string) ([]string, error)
+	TestIDs(module string) ([]TestID, error)
 }
 
 // EquivalentsRepository loads the declared equivalent mutants.

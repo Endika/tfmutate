@@ -29,10 +29,10 @@ type DirCache struct {
 const verdictSchema = 2
 
 type verdictFile struct {
-	V        int      `json:"v"`
-	Killed   bool     `json:"killed"`
-	Invalid  bool     `json:"invalid"`
-	KilledBy []string `json:"killed_by"`
+	V        int             `json:"v"`
+	Killed   bool            `json:"killed"`
+	Invalid  bool            `json:"invalid"`
+	KilledBy []domain.TestID `json:"killed_by"`
 }
 
 func (c *DirCache) path(key string) (string, bool) {

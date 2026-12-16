@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/domain"
 )
 
 const (
@@ -155,7 +157,7 @@ type jsonLine struct {
 // error) of a terraform test -json line that reports a completed run that did
 // not succeed. Lines that are not JSON, other events and skipped or passed
 // runs give false. Terraform reports a configuration error as status error.
-func failedRun(line []byte) (id, status string, ok bool) {
+func failedRun(line []byte) (id domain.TestID, status string, ok bool) {
 	var l jsonLine
 	if json.Unmarshal(line, &l) != nil || l.Type != "test_run" || l.TestRun == nil {
 		return "", "", false
@@ -166,7 +168,7 @@ func failedRun(line []byte) (id, status string, ok bool) {
 	}
 	stem := strings.TrimSuffix(path.Base(r.Path), testSuffix)
 	stem, _, _ = strings.Cut(stem, isolatedSeparator)
-	return stem + "::" + r.Run, r.Status, true
+	return domain.NewTestID(stem, r.Run), r.Status, true
 }
 
 // isFailedTestRun is the stop predicate of a fail-fast run.
@@ -189,8 +191,8 @@ func hasAssertionFailure(out []byte) bool {
 // ParseTestJSON returns the sorted, de-duplicated ids ("<file stem>::<run>") of
 // the runs that failed in the output of terraform test -json. Lines that are
 // not JSON are ignored; skipped runs are not failures.
-func ParseTestJSON(out []byte) []string {
-	var failing []string
+func ParseTestJSON(out []byte) []domain.TestID {
+	var failing []domain.TestID
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		if id, _, ok := failedRun(line); ok {
 			failing = append(failing, id)

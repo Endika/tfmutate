@@ -36,13 +36,13 @@ func TestRenderFormat(t *testing.T) {
 		Module: "m",
 		Scope:  "origin/main",
 		Outcomes: []domain.Outcome{
-			{Mutant: mutantAt("a.tf", 1, "k1"), Killed: true, KilledBy: []string{"x"}},
-			{Mutant: mutantAt("a.tf", 2, "k2"), Killed: true, KilledBy: []string{"x"}},
+			{Mutant: mutantAt("a.tf", 1, "k1"), Killed: true, KilledBy: []domain.TestID{"x"}},
+			{Mutant: mutantAt("a.tf", 2, "k2"), Killed: true, KilledBy: []domain.TestID{"x"}},
 			{Mutant: surv},
 			{Mutant: eq},
 		},
 		Equivalents: domain.Equivalents{domain.EquivalentOf("m", eq): {}},
-		Tests:       []string{"x"},
+		Tests:       []domain.TestID{"x"},
 	}
 	want := "m: 2/4 mutants killed (changes since origin/main), 1 declared equivalent\n  SURVIVED    a.tf:4  == -> !="
 	if got := render(report, false); got != want {
@@ -64,10 +64,10 @@ func TestRenderMatrixFindings(t *testing.T) {
 	report := domain.Report{
 		Module: "m",
 		Outcomes: []domain.Outcome{
-			{Mutant: a, Killed: true, KilledBy: []string{"t1", "t2", "t3"}},
-			{Mutant: b, Killed: true, KilledBy: []string{"t3"}},
+			{Mutant: a, Killed: true, KilledBy: []domain.TestID{"t1", "t2", "t3"}},
+			{Mutant: b, Killed: true, KilledBy: []domain.TestID{"t3"}},
 		},
-		Tests: []string{"t1", "t2", "t3", "t4"},
+		Tests: []domain.TestID{"t1", "t2", "t3", "t4"},
 	}
 	want := "m: 2/2 mutants killed, 0 declared equivalent\n" +
 		"\nTest x mutant matrix (candidates for review):\n" +
