@@ -54,15 +54,85 @@ It exits `1` when a mutant survives, so the job fails.
 
 ## What it mutates
 
-Pick groups with `--operators` (default `core`; `all` for every group):
+Operators come in groups. Pick groups with `--operators` (default `core`;
+`all` for every group):
 
 | Group | Mutations |
 |-------|-----------|
-| `core` | `validation` and `precondition` blocks: removed, their comparison, logical, `contains`, `startswith`/`endswith` and `anytrue`/`alltrue` operators changed, numbers compared against shifted by one, elements dropped from `contains([...], x)`, regex bounds, anchors and `+` loosened |
-| `security` | security-related booleans flipped, KMS keys removed, `sse_algorithm` swapped |
+| `core` (default) | `validation` and `precondition` blocks removed; comparison, logical, `contains`, `startswith`/`endswith` and `anytrue`/`alltrue` operators changed; numbers compared against shifted by one; elements dropped from `contains([...], x)`; regex bounds, anchors and `+` loosened |
+| `security` | security-related booleans flipped, KMS keys removed, `sse_algorithm` swapped; opt-in: more booleans, AWS policy and protocol values, CIDR blocks opened |
 | `tags` | tag-map entries and prefixed tag keys removed |
-| `contract` | `postcondition`, `check` and `assert` blocks removed; `nullable` flipped |
-| `logic` | ternary results swapped, comparison and boolean operators swapped outside conditions, `depends_on` removed, `ignore_changes` elements dropped |
+| `contract` | `postcondition`, `check` and `assert` blocks removed; `nullable` flipped; opt-in: variable defaults flipped, `optional()` defaults removed, types loosened |
+| `logic` | ternary results swapped, comparison and boolean operators swapped outside conditions, `depends_on` removed; opt-in: `ignore_changes` elements dropped |
+| `all` | every group above |
+
+Selecting a group turns on its default operators (**D** in the table below).
+The opt-in ones (**O**) only run when you enable them in the
+[config file](#config-file).
+
+### Operator catalog
+
+Every mutation belongs to a named operator. `tfmutate --list-operators` prints
+this catalog for the current configuration.
+
+| Operator | Group | D/O | What it does | Configurable lists (defaults) |
+|----------|-------|-----|--------------|-------------------------------|
+| `remove_validation` | core | D | removes `validation` and `precondition` blocks | `blocks` (`validation`, `precondition`) |
+| `compare_swap` | core | D | `==` and `!=` swapped; `<=` to `>`, `>=` to `<`, `>` to `>=`, `<` to `<=` | |
+| `boolean_swap` | core | D | `&&` and `\|\|` swapped | |
+| `quantifier_swap` | core | D | `alltrue` and `anytrue` swapped | |
+| `negate_call` | core | D | `fn(` to `!fn(` | `functions` (`contains`, `can`, `startswith`, `endswith`) |
+| `remove_negation` | core | D | removes the `!` of `!fn(`, `!var.x`, `!local.x` and `!(` | |
+| `regex_bound_shift` | core | D | regex `{n,m}` bounds changed by one | |
+| `number_shift` | core | D | the number a comparison uses, plus and minus one (never below 0) | |
+| `contains_element_removal` | core | D | drops one element of the literal list in `contains([...], x)` | |
+| `regex_anchor` | core | D | removes a regex `^` or `$`; `+` to `*` | |
+| `affix_swap` | core | D | `startswith` and `endswith` swapped | |
+| `flip_bool` | security | D | flips a literal boolean | `attributes` (13: `encrypted`, `storage_encrypted`, `enable_key_rotation`, `bucket_key_enabled`, `deletion_protection`, `prevent_destroy`, `block_public_acls`, `block_public_policy`, `ignore_public_acls`, `restrict_public_buckets`, `force_destroy`, `publicly_accessible`, `sensitive`) |
+| `flip_bool_extended` | security | O | flips more literal booleans | `attributes` (`skip_final_snapshot`, `multi_az`, `map_public_ip_on_launch`, `associate_public_ip_address`, `enable_dns_support`, `enable_dns_hostnames`, `enabled`) |
+| `remove_kms` | security | D | removes a KMS key attribute | `attributes` (`kms_key_id`, `kms_key_arn`, `kms_master_key_id`, `kms_key`) |
+| `value_swap` | security | D | replaces a literal value of an attribute | `swaps` (`sse_algorithm`: `aws:kms` and `aws:kms:dsse` to `AES256`) |
+| `aws_value_swap` | security | O | replaces AWS policy and protocol values by weaker ones | `swaps` (`effect`/`Effect` `Deny` to `Allow`; `http_tokens` `required` to `optional`; `viewer_protocol_policy` `redirect-to-https`/`https-only` to `allow-all`; `protocol` `HTTPS` to `HTTP`; `status` `Enabled` to `Disabled`) |
+| `open_cidr` | security | O | replaces one prefix of a CIDR list by `0.0.0.0/0` (`::/0` for IPv6); nothing if the list is already open | `attributes` (`cidr_blocks`, `ipv6_cidr_blocks`, `cidr_ipv4`, `cidr_ipv6`, `public_access_cidrs`) |
+| `tag_removal` | tags | D | removes tag-map entries and prefixed tag keys (prefixes: `tag_prefixes`) | |
+| `remove_postcondition` | contract | D | removes `postcondition` blocks | |
+| `remove_check` | contract | D | removes top-level `check` blocks | |
+| `remove_assert` | contract | D | removes `assert` blocks | |
+| `flip_nullable` | contract | D | flips `nullable` | |
+| `flip_variable_default` | contract | O | flips the boolean `default` of a `variable` | |
+| `remove_optional_default` | contract | O | `optional(T, d)` to `optional(T)` | |
+| `loosen_type` | contract | O | the `type` of a `variable` to `any` | |
+| `ternary_swap` | logic | D | `c ? a : b` to `c ? b : a` | |
+| `expression_operator_swap` | logic | D | `compare_swap` and `boolean_swap` outside `condition` | |
+| `remove_depends_on` | logic | D | removes `depends_on` of `data` and `module` blocks | |
+| `ignore_changes_removal` | logic | O | drops one element of `lifecycle { ignore_changes = [...] }` | |
+
+`swaps` is a list of `{ attribute, from, to }` objects. A swap matches the HCL
+attribute and also the literal key of an object (as in
+`jsonencode({ Effect = "Deny" })`), except inside `variable` blocks and the
+`tags`/`tags_all` attributes.
+
+#### Notes on opt-in and noisy operators
+
+- **contract.** `flip_variable_default` survives when no `run` leaves the
+  variable at its default, which is normal when the test has a global
+  `variables` block. `remove_optional_default` is killed when the module reads
+  the attribute without `coalesce` or `try`. `loosen_type` mostly gives
+  equivalent mutants: type errors are not caught by `expect_failures`, and on
+  primitives the behaviour rarely changes. Turn it on to audit `object` types
+  with `optional(...)` or collections with implicit conversions, not as a
+  metric.
+- **security.** `enabled` in `flip_bool_extended` is generic and noisy.
+  `status` in `aws_value_swap` becomes `Disabled` (not `Suspended`, which
+  breaks lifecycle rules).
+- **logic.** `ternary_swap` on `count` or `for_each` needs a `run` whose
+  condition takes each value. It skips ternaries whose condition is `==`, `!=`,
+  `<=` or `>=` (the operator swap covers them) and `!x` inside `condition`.
+  `remove_depends_on` only touches `data` and `module` blocks: on a resource
+  it is always equivalent. `ignore_changes_removal` is opt-in because only an
+  `apply` followed by another `run` that changes the attribute kills it.
+- **spacing.** Operators inside `condition` need spaces around them (`a == b`,
+  not `a==b`); the text-based operators do not mutate the other form.
 
 A mutant that breaks `terraform validate` is reported as `INVALID` and counts
 as neither killed nor survived.
@@ -100,6 +170,7 @@ tfmutate [flags] module
 | `--files LIST` | only mutate these files, comma-separated (`main.tf,variables.tf`) |
 | `-j`, `--jobs N` | mutants run in parallel (default 1) |
 | `--operators LIST` | operator groups (default `core`) |
+| `--list-operators` | print the operator catalog and whether each is active, without running terraform |
 | `--equivalents FILE` | declared equivalent mutants |
 | `--timeout DUR` | limit per `terraform test` run (default `10m`, `0` for none) |
 | `--matrix` | also report duplicate, subsumed and never-killing tests (slower) |
@@ -114,12 +185,86 @@ Instead of flags, put a `.tfmutate.hcl` in the module or any parent directory.
 The nearest one wins, and flags override it. Every field is optional:
 
 ```hcl
-operators                 = ["core", "tags"]
-tag_prefixes              = ["org:"]           # omitted: detected from the module
-equivalents               = "equivalents.txt"  # relative to this file
-timeout                   = "10m"
-security_attributes_extra = ["my_flag"]        # more booleans to flip
+operators    = ["core", "tags"]
+tag_prefixes = ["org:"]           # omitted: detected from the module
+equivalents  = "equivalents.txt"  # relative to this file
+timeout      = "10m"
 ```
+
+#### Operator blocks
+
+An `operator "<name>"` block configures one operator of the catalog.
+All its attributes are optional:
+
+- `enabled`: `true` or `false`.
+- `<list>`: replaces the default list of the operator.
+- `<list>_extra`: adds to the list (the default one, or the one `<list>` sets), without duplicates.
+
+```hcl
+# Turn off a default operator.
+operator "remove_negation" {
+  enabled = false
+}
+
+# Turn on an opt-in operator, even if its group is not selected.
+operator "open_cidr" {
+  enabled = true
+}
+
+# Replace a list: only these functions are negated. An empty list means no mutants.
+operator "negate_call" {
+  functions = ["contains"]
+}
+
+# Extend a list.
+operator "flip_bool" {
+  attributes_extra = ["my_flag"]
+}
+
+# Swaps are { attribute, from, to } objects.
+operator "value_swap" {
+  swaps_extra = [
+    { attribute = "sse_algorithm", from = "aws:kms", to = "aws:kms:dsse" },
+  ]
+}
+```
+
+An operator runs when:
+
+1. its block says `enabled = true`, even if its group is not selected; or
+2. its group is selected, it is a default (**D**) operator, and its block does not say `enabled = false`.
+
+`enabled = false` turns it off always. The order of the blocks in the file does
+not matter: operators run in catalog order.
+
+The values must be literals (strings, numbers, booleans, lists and objects of
+them): expressions, variables and function calls are rejected. The file is
+limited to 1 MiB. An unknown operator, an unknown attribute, a list the
+operator does not have, a malformed `swaps` or a duplicated block is a config
+error (exit `2`) that names the file and line and lists the valid names.
+
+`security_attributes_extra = [...]` is deprecated. It still works and warns on
+stderr (unless `-q`); use `operator "flip_bool" { attributes_extra = [...] }`
+instead. If both are given, the lists are added up.
+
+#### Listing operators
+
+```sh
+tfmutate --list-operators examples/basic
+```
+
+```
+remove_validation core D active
+...
+flip_bool security D inactive
+flip_bool_extended security O inactive
+...
+ignore_changes_removal logic O inactive
+```
+
+Each line has the operator, its group, **D** (default in its group) or **O**
+(opt-in), and whether it is `active` with the current groups and operator
+blocks.
 
 ### Good to know
 

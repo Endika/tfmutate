@@ -3,9 +3,11 @@
 // preconditions; security: security attributes and encryption; tags: tag maps
 // and prefixed tag keys; contract: postconditions, checks, asserts and
 // nullable; logic: ternaries, operators outside conditions, depends_on and
-// ignore_changes), and checks that `terraform test` detects each one. A mutant
-// that fails `terraform validate` is reported as INVALID, not killed or survived.
-// Project settings live in an optional .tfmutate.hcl.
+// ignore_changes), and checks that `terraform test` detects each one. Every
+// mutation belongs to a named operator: --list-operators prints the catalog, and
+// operator blocks of the optional .tfmutate.hcl turn operators on or off and
+// replace or extend their lists. A mutant that fails `terraform validate` is
+// reported as INVALID, not killed or survived.
 package main
 
 import (
