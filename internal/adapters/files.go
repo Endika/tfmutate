@@ -4,6 +4,7 @@ package adapters
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,11 +82,15 @@ type runBlock struct {
 // runBlocks returns the top-level run blocks of a test file, ordered by offset.
 func runBlocks(src []byte, filename string) ([]runBlock, error) {
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
-	if diags.HasErrors() {
-		return nil, diags
+	if diags.HasErrors() || file == nil {
+		return nil, fmt.Errorf("%s: cannot parse: %w", filename, diags)
+	}
+	body, ok := file.Body.(*hclsyntax.Body)
+	if !ok {
+		return nil, fmt.Errorf("%s: unexpected body type %T", filename, file.Body)
 	}
 	var blocks []runBlock
-	for _, b := range file.Body.(*hclsyntax.Body).Blocks {
+	for _, b := range body.Blocks {
 		if b.Type != "run" {
 			continue
 		}
