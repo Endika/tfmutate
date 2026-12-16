@@ -187,24 +187,32 @@ func equalReports(a, b domain.Report) bool {
 }
 
 func TestAFreeWorkerTakesTheNextPendingMutant(t *testing.T) {
-	// Worker 0 is stuck on its first mutant until worker 1 has run the other
-	// two: with a fixed split of the mutants per worker that never happens.
-	freed := make(chan struct{})
+	// Worker 0 is stuck on its first mutant until worker 1 has run two, and
+	// worker 1 only starts once worker 0 is stuck. With a fixed split of the
+	// three mutants worker 1 would own just one, so the run would never end.
+	started, freed := make(chan struct{}), make(chan struct{})
+	wait := func(ch chan struct{}, what string) error {
+		select {
+		case <-ch:
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New(what)
+		}
+	}
 	r := newRunners()
 	r.setup = func(worker int, fr *fakeRunner) {
 		switch worker {
 		case 0:
 			fr.onRun = func(context.Context, *domain.Replacement) error {
-				select {
-				case <-freed:
-					return nil
-				case <-time.After(5 * time.Second):
-					return errors.New("worker 0 was never freed")
-				}
+				close(started)
+				return wait(freed, "worker 0 was never freed")
 			}
 		case 1:
 			ran := 0
 			fr.onRun = func(context.Context, *domain.Replacement) error {
+				if err := wait(started, "worker 0 never started"); err != nil {
+					return err
+				}
 				if ran++; ran == 2 {
 					close(freed)
 				}
