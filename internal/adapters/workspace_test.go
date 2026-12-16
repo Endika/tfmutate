@@ -971,18 +971,24 @@ func TestCreateKeepsDepthWhenDependencyIsInAnotherBranch(t *testing.T) {
 }
 
 func TestCreateCopiesADependencyThatContainsTheModuleOnce(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "main.tf"), "top\n")
-	writeFile(t, filepath.Join(root, "nested", "main.tf"), "module \"p\" {\n  source = \"../\"\n}\n")
-	f := factory(t, fakeTerraform(t, `test -f ../main.tf || exit 1`))
-	if _, err := f.Create(context.Background(), filepath.Join(root, "nested"), 0); err != nil {
-		t.Fatal(err)
-	}
-	ws := filepath.Join(f.ScratchRoot, "worker-0")
-	for _, p := range []string{"main.tf", "nested/main.tf"} {
-		if _, err := os.Stat(filepath.Join(ws, p)); err != nil {
-			t.Fatal(err)
-		}
+	for _, nested := range []string{"nested", "a/nested"} {
+		t.Run(nested, func(t *testing.T) {
+			root := t.TempDir()
+			up := strings.Repeat("../", strings.Count(nested, "/")+1)
+			writeFile(t, filepath.Join(root, "main.tf"), "top\n")
+			writeFile(t, filepath.Join(root, nested, "main.tf"),
+				"module \"p\" {\n  source = \""+up+"\"\n}\n")
+			f := factory(t, fakeTerraform(t, `test -f `+up+`main.tf || exit 1`))
+			if _, err := f.Create(context.Background(), filepath.Join(root, nested), 0); err != nil {
+				t.Fatal(err)
+			}
+			ws := filepath.Join(f.ScratchRoot, "worker-0")
+			for _, p := range []string{"main.tf", nested + "/main.tf"} {
+				if _, err := os.Stat(filepath.Join(ws, p)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
