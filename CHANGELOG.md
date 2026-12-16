@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/Endika/tfmutate/compare/v0.1.0...v0.1.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **git:** detect test changes of a module at the repository root ([634aaee](https://github.com/Endika/tfmutate/commit/634aaee68f341cf7972a4d68d5d6e08376d3a7ff))
+* **git:** keep nested module files out of the changed lines ([b5a59e4](https://github.com/Endika/tfmutate/commit/b5a59e4fff7cd74c7a16bce1b50e759067c65538))
+
 ## [0.1.0](https://github.com/Endika/tfmutate/compare/v0.0.1...v0.1.0) (2026-12-16)
 
 
