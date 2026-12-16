@@ -16,7 +16,7 @@ const cacheSchema = "v2"
 type Verdict struct {
 	Killed   bool
 	Invalid  bool // broken mutant: neither killed nor surviving
-	KilledBy []string
+	KilledBy []TestID
 }
 
 // CacheContext is everything besides the mutant that decides a verdict.

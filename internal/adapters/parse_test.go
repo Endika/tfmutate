@@ -24,7 +24,7 @@ this line is not JSON
 
 func TestParseTestJSON(t *testing.T) {
 	got := ParseTestJSON([]byte(jsonFixture))
-	want := []string{"naming::a", "validations::x"}
+	want := []domain.TestID{"naming::a", "validations::x"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -34,7 +34,7 @@ func TestParseTestJSONSortsAndHandlesEmpty(t *testing.T) {
 	out := `{"type":"test_run","test_run":{"path":"tests/z.tftest.hcl","run":"b","progress":"complete","status":"fail"}}` + "\n" +
 		`{"type":"test_run","test_run":{"path":"tests/a.tftest.hcl","run":"b","progress":"complete","status":"error"}}` + "\n" +
 		`{"type":"test_run","test_run":{"path":"tests/a.tftest.hcl","run":"a","progress":"complete","status":"error"}}` // no trailing newline
-	if got, want := ParseTestJSON([]byte(out)), []string{"a::a", "a::b", "z::b"}; !reflect.DeepEqual(got, want) {
+	if got, want := ParseTestJSON([]byte(out)), []domain.TestID{"a::a", "a::b", "z::b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	if got := ParseTestJSON(nil); len(got) != 0 {

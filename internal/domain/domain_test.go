@@ -11,64 +11,64 @@ func mutant(n int) Mutant {
 	return Mutant{File: "main.tf", Line: n, Description: fmt.Sprintf("m%d", n), SourceLine: fmt.Sprintf("line %d", n)}
 }
 
-func killedBy(n int, tests ...string) Outcome {
+func killedBy(n int, tests ...TestID) Outcome {
 	return Outcome{Mutant: mutant(n), Killed: true, KilledBy: tests}
 }
 
 func TestKillMatrix(t *testing.T) {
 	cases := []struct {
 		name         string
-		tests        []string
+		tests        []TestID
 		outcomes     []Outcome
-		duplicates   [][]string
-		subsumed     [][2]string
-		withoutKills []string
+		duplicates   [][]TestID
+		subsumed     [][2]TestID
+		withoutKills []TestID
 	}{
 		{
 			name:         "duplicates, subsumed and tests without kills",
-			tests:        []string{"a", "b", "c", "d"},
+			tests:        []TestID{"a", "b", "c", "d"},
 			outcomes:     []Outcome{killedBy(1, "a", "b", "c"), killedBy(2, "a", "b")},
-			duplicates:   [][]string{{"a", "b"}},
-			subsumed:     [][2]string{{"c", "a"}},
-			withoutKills: []string{"d"},
+			duplicates:   [][]TestID{{"a", "b"}},
+			subsumed:     [][2]TestID{{"c", "a"}},
+			withoutKills: []TestID{"d"},
 		},
 		{
 			name:         "no outcomes: nothing kills",
-			tests:        []string{"a", "b"},
-			withoutKills: []string{"a", "b"},
+			tests:        []TestID{"a", "b"},
+			withoutKills: []TestID{"a", "b"},
 		},
 		{
 			name:         "disjoint sets of the same size are neither duplicate nor subsumed",
-			tests:        []string{"a", "b"},
+			tests:        []TestID{"a", "b"},
 			outcomes:     []Outcome{killedBy(1, "a"), killedBy(2, "b")},
 			withoutKills: nil,
 		},
 		{
 			name:         "smaller set not contained in a larger one is not subsumed",
-			tests:        []string{"a", "b"},
+			tests:        []TestID{"a", "b"},
 			outcomes:     []Outcome{killedBy(1, "a", "b"), killedBy(2, "b"), killedBy(3, "b"), killedBy(4, "a")},
 			subsumed:     nil,
 			withoutKills: nil,
 		},
 		{
 			name:         "disjoint smaller set beside a larger one is not subsumed",
-			tests:        []string{"a", "b"},
+			tests:        []TestID{"a", "b"},
 			outcomes:     []Outcome{killedBy(1, "a"), killedBy(2, "b"), killedBy(3, "b")},
 			withoutKills: nil,
 		},
 		{
 			name:         "a test without kills first does not stop the scan",
-			tests:        []string{"d", "a", "b", "c"},
+			tests:        []TestID{"d", "a", "b", "c"},
 			outcomes:     []Outcome{killedBy(1, "a", "b", "c"), killedBy(2, "a", "b")},
-			duplicates:   [][]string{{"a", "b"}},
-			subsumed:     [][2]string{{"c", "a"}},
-			withoutKills: []string{"d"},
+			duplicates:   [][]TestID{{"a", "b"}},
+			subsumed:     [][2]TestID{{"c", "a"}},
+			withoutKills: []TestID{"d"},
 		},
 		{
 			name:         "killer missing from Tests is kept but not reported",
-			tests:        []string{"a", "d"},
+			tests:        []TestID{"a", "d"},
 			outcomes:     []Outcome{killedBy(1, "a", "ghost")},
-			withoutKills: []string{"d"},
+			withoutKills: []TestID{"d"},
 		},
 	}
 	for _, tc := range cases {
@@ -87,7 +87,7 @@ func TestKillMatrix(t *testing.T) {
 	}
 
 	t.Run("killer missing from Tests holds its kills", func(t *testing.T) {
-		k := BuildKillMatrix([]string{"a"}, []Outcome{killedBy(1, "ghost")})
+		k := BuildKillMatrix([]TestID{"a"}, []Outcome{killedBy(1, "ghost")})
 		if _, ok := k.Kills["ghost"][mutant(1)]; !ok {
 			t.Errorf("Kills[ghost] = %v, want mutant 1", k.Kills["ghost"])
 		}
@@ -100,12 +100,12 @@ func TestOutcomeFrom(t *testing.T) {
 		result   TestRunResult
 		killed   bool
 		timedOut bool
-		killedBy []string
+		killedBy []TestID
 	}{
 		{"failed suite without identified tests", TestRunResult{Passed: false}, true, false, nil},
 		{"timeout counts as kill", TestRunResult{Passed: true, TimedOut: true}, true, true, nil},
 		{"passing suite survives", TestRunResult{Passed: true}, false, false, nil},
-		{"failing tests are recorded", TestRunResult{FailingTests: []string{"t1"}}, true, false, []string{"t1"}},
+		{"failing tests are recorded", TestRunResult{FailingTests: []TestID{"t1"}}, true, false, []TestID{"t1"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,20 +176,20 @@ func TestReport(t *testing.T) {
 func TestReportMatrix(t *testing.T) {
 	r := Report{
 		Module:   "mod",
-		Tests:    []string{"d", "a", "b", "c"},
+		Tests:    []TestID{"d", "a", "b", "c"},
 		Outcomes: []Outcome{killedBy(1, "a", "b", "c"), killedBy(2, "a", "b")},
 	}
 	m := r.Matrix()
 	if !reflect.DeepEqual(m.Tests, r.Tests) {
 		t.Errorf("Tests = %v, want %v", m.Tests, r.Tests)
 	}
-	if got, want := m.Duplicates(), [][]string{{"a", "b"}}; !reflect.DeepEqual(got, want) {
+	if got, want := m.Duplicates(), [][]TestID{{"a", "b"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Duplicates() = %v, want %v", got, want)
 	}
-	if got, want := m.Subsumed(), [][2]string{{"c", "a"}}; !reflect.DeepEqual(got, want) {
+	if got, want := m.Subsumed(), [][2]TestID{{"c", "a"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Subsumed() = %v, want %v", got, want)
 	}
-	if got, want := m.WithoutKills(), []string{"d"}; !slices.Equal(got, want) {
+	if got, want := m.WithoutKills(), []TestID{"d"}; !slices.Equal(got, want) {
 		t.Errorf("WithoutKills() = %v, want %v", got, want)
 	}
 }
@@ -213,7 +213,7 @@ func TestOutcomeFromInvalidIsNeitherKilledNorSurvivor(t *testing.T) {
 
 func TestReportInvalid(t *testing.T) {
 	bad := OutcomeFrom(mutant(1), TestRunResult{Invalid: true})
-	killed := OutcomeFrom(mutant(2), TestRunResult{FailingTests: []string{"t"}})
+	killed := OutcomeFrom(mutant(2), TestRunResult{FailingTests: []TestID{"t"}})
 	survivor := Outcome{Mutant: mutant(3)}
 	// An invalid mutant declared equivalent is still reported as invalid.
 	r := Report{Module: "mod", Outcomes: []Outcome{bad, killed, survivor},
@@ -238,13 +238,13 @@ func TestReportInvalid(t *testing.T) {
 
 func TestKillMatrixIgnoresInvalidMutants(t *testing.T) {
 	// Even a (hypothetical) invalid outcome carrying KilledBy counts for no test.
-	bad := Outcome{Mutant: mutant(1), Invalid: true, KilledBy: []string{"t1"}}
-	good := Outcome{Mutant: mutant(2), Killed: true, KilledBy: []string{"t2"}}
-	km := BuildKillMatrix([]string{"t1", "t2"}, []Outcome{bad, good})
+	bad := Outcome{Mutant: mutant(1), Invalid: true, KilledBy: []TestID{"t1"}}
+	good := Outcome{Mutant: mutant(2), Killed: true, KilledBy: []TestID{"t2"}}
+	km := BuildKillMatrix([]TestID{"t1", "t2"}, []Outcome{bad, good})
 	if len(km.Kills["t1"]) != 0 || len(km.Kills["t2"]) != 1 {
 		t.Fatalf("%+v", km.Kills)
 	}
-	if got := km.WithoutKills(); !slices.Equal(got, []string{"t1"}) {
+	if got := km.WithoutKills(); !slices.Equal(got, []TestID{"t1"}) {
 		t.Errorf("WithoutKills = %v", got)
 	}
 }

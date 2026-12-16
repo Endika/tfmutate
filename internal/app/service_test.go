@@ -50,7 +50,7 @@ func (r *fakeRunner) Run(ctx context.Context, rep *domain.Replacement) (domain.T
 	if r.runErr != nil {
 		return domain.TestRunResult{}, r.runErr
 	}
-	return domain.TestRunResult{FailingTests: []string{"t::kills"}}, nil
+	return domain.TestRunResult{FailingTests: []domain.TestID{"t::kills"}}, nil
 }
 
 type fakeRunners struct {
@@ -111,13 +111,13 @@ func (e equivalents) Load() (domain.Equivalents, error) { return e.set, e.err }
 // source is an in-memory module.
 type source struct {
 	files, tests               map[string][]byte
-	ids                        []string
+	ids                        []domain.TestID
 	filesErr, testsErr, idsErr error
 }
 
 func (s source) Files(string) (map[string][]byte, error) { return s.files, s.filesErr }
 func (s source) Tests(string) (map[string][]byte, error) { return s.tests, s.testsErr }
-func (s source) TestIDs(string) ([]string, error)        { return s.ids, s.idsErr }
+func (s source) TestIDs(string) ([]domain.TestID, error) { return s.ids, s.idsErr }
 
 func swap() domain.Operator {
 	return operators.TokenSwap{Pattern: regexp.MustCompile(` == `), Replacement: " != ", Label: "== -> !="}
@@ -129,7 +129,7 @@ func svc(text string, r domain.RunnerFactory, c domain.ChangeDetector) app.Servi
 		Runners:     r,
 		Changes:     c,
 		Equivalents: equivalents{},
-		Source:      source{files: map[string][]byte{"main.tf": []byte(text)}, ids: []string{"t::kills"}},
+		Source:      source{files: map[string][]byte{"main.tf": []byte(text)}, ids: []domain.TestID{"t::kills"}},
 	}
 }
 
@@ -145,9 +145,9 @@ func mutantsOf(t *testing.T, text string) []domain.Mutant {
 func TestKillsEveryMutant(t *testing.T) {
 	for _, jobs := range []int{1, 2, 3} {
 		ms := mutantsOf(t, hcl)
-		want := domain.Report{Module: "mod", Tests: []string{"t::kills"}, Equivalents: nil}
+		want := domain.Report{Module: "mod", Tests: []domain.TestID{"t::kills"}, Equivalents: nil}
 		for _, m := range ms {
-			want.Outcomes = append(want.Outcomes, domain.Outcome{Mutant: m, Killed: true, KilledBy: []string{"t::kills"}})
+			want.Outcomes = append(want.Outcomes, domain.Outcome{Mutant: m, Killed: true, KilledBy: []domain.TestID{"t::kills"}})
 		}
 		got, err := svc(hcl, newRunners(), fakeChanges{}).Run(context.Background(), "path/to/mod", app.Options{Jobs: jobs})
 		if err != nil {
@@ -466,7 +466,7 @@ func svcFiles(files map[string]string, c domain.ChangeDetector) app.Service {
 	for k, v := range files {
 		out[k] = []byte(v)
 	}
-	s.Source = source{files: out, ids: []string{"t::kills"}}
+	s.Source = source{files: out, ids: []domain.TestID{"t::kills"}}
 	return s
 }
 
@@ -586,7 +586,7 @@ func TestCacheAllCachedCreatesNoRunnerAndNoBaseline(t *testing.T) {
 	ms := mutantsOf(t, hcl)
 	c := newMemCache()
 	for i, m := range ms {
-		c.data[keyOf(m, false)] = domain.Verdict{Killed: i != 1, KilledBy: []string{"t::c" + string(rune('0'+i))}}
+		c.data[keyOf(m, false)] = domain.Verdict{Killed: i != 1, KilledBy: []domain.TestID{domain.NewTestID("t", "c"+string(rune('0'+i)))}}
 	}
 	r := newRunners()
 	var lines []domain.Outcome
@@ -629,7 +629,7 @@ func TestCacheAllCachedNeedsNoBaselineEvenIfItWouldFail(t *testing.T) {
 func TestCacheHalfCachedRunsOnlyPendingAndStoresThem(t *testing.T) {
 	ms := mutantsOf(t, hcl)
 	c := newMemCache()
-	c.data[keyOf(ms[0], false)] = domain.Verdict{Killed: true, KilledBy: []string{"t::old"}}
+	c.data[keyOf(ms[0], false)] = domain.Verdict{Killed: true, KilledBy: []domain.TestID{"t::old"}}
 	c.data[keyOf(ms[2], false)] = domain.Verdict{Killed: false}
 	r := newRunners()
 	var progress []string
@@ -651,7 +651,7 @@ func TestCacheHalfCachedRunsOnlyPendingAndStoresThem(t *testing.T) {
 	if !slices.Equal(c.puts, []string{keyOf(ms[1], false)}) {
 		t.Errorf("puts %v", c.puts)
 	}
-	if v := c.data[keyOf(ms[1], false)]; !v.Killed || !slices.Equal(v.KilledBy, []string{"t::kills"}) {
+	if v := c.data[keyOf(ms[1], false)]; !v.Killed || !slices.Equal(v.KilledBy, []domain.TestID{"t::kills"}) {
 		t.Errorf("stored %+v", v)
 	}
 	if got := []bool{rep.Outcomes[0].Cached, rep.Outcomes[1].Cached, rep.Outcomes[2].Cached}; !slices.Equal(got, []bool{true, false, true}) {

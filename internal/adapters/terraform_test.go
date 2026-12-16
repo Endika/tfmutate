@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/domain"
 )
 
 // fakeTerraform writes a #!/bin/sh script and returns its path.
@@ -261,7 +263,7 @@ sleep 60`)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("took %v", d)
 	}
-	if !strings.Contains(string(out), "starting") || !reflect.DeepEqual(ParseTestJSON(out), []string{"a::one"}) {
+	if !strings.Contains(string(out), "starting") || !reflect.DeepEqual(ParseTestJSON(out), []domain.TestID{"a::one"}) {
 		t.Fatalf("out=%q", out)
 	}
 	waitGroupGone(t, readPID(t, pidFile), 3*time.Second)

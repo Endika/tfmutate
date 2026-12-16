@@ -52,13 +52,17 @@ func render(r domain.Report, matrix bool) string {
 		lines = append(lines, "\nTest x mutant matrix (candidates for review):")
 		var findings []string
 		for _, group := range km.Duplicates() {
-			findings = append(findings, "  DUPLICATE   "+strings.Join(group, " = "))
+			ids := make([]string, len(group))
+			for i, id := range group {
+				ids[i] = string(id)
+			}
+			findings = append(findings, "  DUPLICATE   "+strings.Join(ids, " = "))
 		}
 		for _, p := range km.Subsumed() {
-			findings = append(findings, "  SUBSUMED    "+p[0]+"  <  "+p[1])
+			findings = append(findings, "  SUBSUMED    "+string(p[0])+"  <  "+string(p[1]))
 		}
 		for _, t := range km.WithoutKills() {
-			findings = append(findings, "  NO KILLS    "+t)
+			findings = append(findings, "  NO KILLS    "+string(t))
 		}
 		if len(findings) == 0 {
 			findings = []string{"  none"}

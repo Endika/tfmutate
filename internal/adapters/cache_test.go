@@ -20,7 +20,7 @@ func TestDirCacheRoundTrip(t *testing.T) {
 	if _, ok := c.Get(key); ok {
 		t.Fatal("hit on an empty cache")
 	}
-	want := domain.Verdict{Killed: true, KilledBy: []string{"t::a", "t::b"}}
+	want := domain.Verdict{Killed: true, KilledBy: []domain.TestID{"t::a", "t::b"}}
 	if err := c.Put(key, want); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestDirCacheConcurrentWritesNeverCorrupt(t *testing.T) {
 			defer wg.Done()
 			for i := range 50 {
 				k := fmt.Sprintf("ab%02d", i%keys)
-				if err := c.Put(k, domain.Verdict{Killed: true, KilledBy: []string{fmt.Sprint(n)}}); err != nil {
+				if err := c.Put(k, domain.Verdict{Killed: true, KilledBy: []domain.TestID{domain.TestID(fmt.Sprint(n))}}); err != nil {
 					t.Error(err)
 					return
 				}
