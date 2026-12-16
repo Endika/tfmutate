@@ -58,6 +58,11 @@ groups, selected with --operators:
   tags      tag-map elements and prefixed tag keys; prefixes are detected from the
             module or set with tag_prefixes
   contract  postcondition, check and assert removal; nullable flip
+  logic     ternary swap, operator swap outside conditions, depends_on removal
+
+Selecting a group runs its default operators; opt-in operators (marked O in
+--list-operators) only run when enabled in .tfmutate.hcl. "all" selects every
+group.
 
 A mutant that makes the module fail ` + "`terraform validate`" + ` is reported as INVALID
 (header: ", N invalid"): it counts as neither killed nor survivor. This needs
@@ -117,6 +122,13 @@ configuration file:
     operator "remove_validation" {
       enabled = false
     }
+    operator "open_cidr" {
+      enabled = true                         # opt-in operators need this
+    }
+
+    An operator runs when its block says enabled = true, or when its group is
+    selected, it is a default (D) operator and the block does not say
+    enabled = false. Values must be literals; the file is limited to 1 MiB.
 
   security_attributes_extra = [...] is deprecated: use
   operator "flip_bool" { attributes_extra = [...] }. It still works and warns on stderr
