@@ -77,33 +77,10 @@ type Options struct {
 	TagPrefixes []string
 }
 
-// ForGroups returns the operators of the groups, always in the fixed order
-// core, security, tags, contract regardless of the order of the argument.
+// ForGroups returns the default operators of the groups, always in catalog
+// order (core, security, tags, contract) regardless of the argument's order.
 func ForGroups(groups []Group, opts Options) []domain.Operator {
-	want := map[Group]bool{}
-	for _, g := range groups {
-		want[g] = true
-	}
-	var ops []domain.Operator
-	for _, g := range allGroups {
-		if want[g] {
-			ops = append(ops, groupOperators(g, opts)...)
-		}
-	}
+	// Resolve fails only on overrides, and there are none here.
+	ops, _ := Resolve(groups, nil, opts)
 	return ops
-}
-
-// groupOperators returns the operators of one group.
-func groupOperators(g Group, opts Options) []domain.Operator {
-	switch g {
-	case GroupCore:
-		return coreOperators()
-	case GroupSecurity:
-		return securityOperators(opts.SecurityAttributesExtra)
-	case GroupTags:
-		return []domain.Operator{TagRemoval{Prefixes: opts.TagPrefixes}}
-	case GroupContract:
-		return contractOperators()
-	}
-	return nil
 }

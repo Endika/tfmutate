@@ -84,7 +84,7 @@ func TestAttributeRemoval(t *testing.T) {
 }
 
 func TestValueSwap(t *testing.T) {
-	kms := operators.ValueSwap{Attr: "sse_algorithm", From: "aws:kms", To: "AES256", Label: "sse_algorithm aws:kms -> AES256"}
+	kms := operators.ValueSwap{Swaps: []operators.Swap{{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"}}}
 	t.Run("swaps the literal", func(t *testing.T) {
 		check(t, kms, "a {\n  sse_algorithm = \"aws:kms\"\n}\n", []want{{"sse_algorithm aws:kms -> AES256", "a {\n  sse_algorithm = \"AES256\"\n}\n", "sse_algorithm = \"aws:kms\"", 2}})
 	})

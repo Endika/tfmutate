@@ -157,33 +157,6 @@ func (RegexBoundShift) Mutate(file string, src []byte) ([]domain.Mutant, error) 
 	return out, nil
 }
 
-// coreOperators returns the core group in its canonical order.
-func coreOperators() []domain.Operator {
-	swap := func(re, repl, label string) domain.Operator {
-		return TokenSwap{Pattern: regexp.MustCompile(re), Replacement: repl, Label: label}
-	}
-	return []domain.Operator{
-		BlockRemoval{Keywords: []string{"validation", "precondition"}},
-		swap(` == `, " != ", "== -> !="),
-		swap(` != `, " == ", "!= -> =="),
-		swap(` <= `, " > ", "<= -> >"),
-		swap(` >= `, " < ", ">= -> <"),
-		swap(` > `, " >= ", "> -> >="),
-		swap(` < `, " <= ", "< -> <="),
-		swap(` && `, " || ", "&& -> ||"),
-		swap(` \|\| `, " && ", "|| -> &&"),
-		swap(`\balltrue\(`, "anytrue(", "alltrue -> anytrue"),
-		TokenSwap{
-			Pattern: regexp.MustCompile(`contains\(`), Replacement: "!contains(",
-			Label: "contains -> !contains", NotAfter: `!\w`,
-		},
-		TokenSwap{
-			Pattern: regexp.MustCompile(`![a-z_]+\(`), Replacement: "", Label: "remove !", CutLen: 1,
-		},
-		RegexBoundShift{},
-	}
-}
-
 // GenerateMutants returns all mutants of the files: files in alphabetical
 // order, then operators in order, then each operator's mutants in order.
 // A mutant with the same file and mutated text as an earlier one (two groups
