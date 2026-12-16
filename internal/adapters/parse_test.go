@@ -2,9 +2,11 @@ package adapters
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 const jsonFixture = `{"@level":"info","@message":"Terraform 1.15.9","type":"version","ui":"1.3"}
@@ -93,8 +95,10 @@ func TestParseEquivalentsKeepsPipesInSourceLine(t *testing.T) {
 }
 
 func TestParseEquivalentsRejectsMalformed(t *testing.T) {
-	if _, err := ParseEquivalents("mod | main.tf\n"); err == nil {
-		t.Fatal("expected an error")
+	for _, entry := range []string{"mod | main.tf\n", "mod | main.tf | mutant\n"} {
+		if _, err := ParseEquivalents(entry); err == nil {
+			t.Fatalf("%q: expected an error", entry)
+		}
 	}
 }
 
@@ -120,6 +124,40 @@ func TestEquivalentsFile(t *testing.T) {
 
 func TestParseChangedLinesIgnoresEmptyFileName(t *testing.T) {
 	if got := ParseChangedLines([]byte("+++ b/\n@@ -1 +1 @@\n")); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestEquivalentsRoundTripOfEveryCoreDescription(t *testing.T) {
+	src := "x {\n  condition = a || b && c && d == 5\n}\ny {\n  condition = contains([\n    join(\"\", [\"y\"]),\n    \"b | c\",\n  ], v) && can(regex(\"^a+b+$\", v))\n}\n"
+	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)},
+		operators.ForGroups([]operators.Group{operators.GroupCore}, operators.Options{}))
+	if err != nil || len(ms) == 0 {
+		t.Fatalf("mutants %d err %v", len(ms), err)
+	}
+	var text strings.Builder
+	want := domain.Equivalents{}
+	for _, m := range ms {
+		e := domain.EquivalentOf("mod", m)
+		want[e] = struct{}{}
+		text.WriteString("mod | main.tf | " + m.Description + " | " + m.SourceLine + "  # reason\n")
+	}
+	got, err := ParseEquivalents(text.String())
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text.String())
+	}
+	if !reflect.DeepEqual(got, want) || len(got) != len(ms) {
+		t.Fatalf("got %d entries, want %d (%d mutants)\n%s", len(got), len(want), len(ms), text.String())
+	}
+}
+
+func TestParseEquivalentsKeepsPipesInTheMutant(t *testing.T) {
+	got, err := ParseEquivalents("m | f.tf | || -> && | a || b  # why\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := domain.Equivalents{{Module: "m", File: "f.tf", Description: "|| -> &&", SourceLine: "a || b"}: {}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v", got)
 	}
 }

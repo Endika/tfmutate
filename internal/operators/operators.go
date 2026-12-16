@@ -153,8 +153,31 @@ func (RegexBoundShift) Mutate(file string, src []byte) ([]domain.Mutant, error) 
 	return out, nil
 }
 
+// siteKey identifies a mutant for the equivalents file: the description is
+// only a key within one line of one file.
+type siteKey struct {
+	file, description string
+	line              int
+}
+
+// uniqueDescription makes the description of m declarable in the equivalents
+// file: one line, without the " | " that separates its fields, and different
+// from the descriptions already given on the same line (the second and later
+// ones get " #2", " #3"). Descriptions that are already fine do not change.
+func uniqueDescription(m domain.Mutant, named map[siteKey]int) domain.Mutant {
+	desc := strings.ReplaceAll(strings.Join(strings.Fields(m.Description), " "), " | ", " / ")
+	key := siteKey{m.File, desc, m.Line}
+	named[key]++
+	if n := named[key]; n > 1 {
+		desc += fmt.Sprintf(" #%d", n)
+	}
+	m.Description = desc
+	return m
+}
+
 // GenerateMutants returns all mutants of the files: files in alphabetical
 // order, then operators in order, then each operator's mutants in order.
+// Descriptions are normalized by uniqueDescription.
 // A mutant with the same file and mutated text as an earlier one (two groups
 // producing the same change) is dropped: only the first is kept.
 func GenerateMutants(files map[string][]byte, ops []domain.Operator) ([]domain.Mutant, error) {
@@ -165,6 +188,7 @@ func GenerateMutants(files map[string][]byte, ops []domain.Operator) ([]domain.M
 	sort.Strings(names)
 	var out []domain.Mutant
 	seen := map[[2]string]bool{}
+	named := map[siteKey]int{}
 	for _, n := range names {
 		for _, op := range ops {
 			ms, err := op.Mutate(n, files[n])
@@ -175,7 +199,7 @@ func GenerateMutants(files map[string][]byte, ops []domain.Operator) ([]domain.M
 				key := [2]string{m.File, m.MutatedText}
 				if !seen[key] {
 					seen[key] = true
-					out = append(out, m)
+					out = append(out, uniqueDescription(m, named))
 				}
 			}
 		}

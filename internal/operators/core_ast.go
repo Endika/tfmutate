@@ -3,6 +3,7 @@ package operators
 import (
 	"fmt"
 	"math/big"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -12,8 +13,8 @@ import (
 )
 
 // conditionNodes returns every node of the given kind found in the condition
-// expressions, ordered by offset. Strings and comments are never nodes, so
-// nothing inside them is picked.
+// expressions, ordered by offset. The literal text of strings and comments is
+// not walked, so nothing inside it is picked, but the interpolations are.
 func conditionNodes[T hclsyntax.Node](src []byte, file string) ([]T, error) {
 	exprs, err := conditionExprs(src, file)
 	if err != nil {
@@ -76,14 +77,14 @@ func (NumberShift) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 				continue
 			}
 			r := lit.Range()
-			text := string(src[r.Start.Byte:r.End.Byte])
+			site := strings.Join(strings.Fields(string(src[op.Range().Start.Byte:op.Range().End.Byte])), " ")
 			shifts := []int64{n + 1}
 			if n > 0 {
 				shifts = []int64{n - 1, n + 1}
 			}
 			for _, v := range shifts {
 				out = append(out, newMutant(src, file, r.Start.Byte,
-					fmt.Sprintf("number %s -> %d", text, v), splice(src, r.Start.Byte, r.End.Byte, fmt.Sprint(v))))
+					fmt.Sprintf("number %s -> %d", site, v), splice(src, r.Start.Byte, r.End.Byte, fmt.Sprint(v))))
 			}
 		}
 	}
@@ -127,16 +128,20 @@ func (ContainsElementRemoval) Mutate(file string, src []byte) ([]domain.Mutant, 
 // unescaped + into *.
 type RegexAnchor struct{}
 
-// unit is one character of the value of a string literal and the source bytes
-// that spell it (an escape such as \\ takes two).
+// unit is one character of the value of a regex written as a string literal:
+// the source bytes that spell it (an escape such as \\ takes two) and its
+// role in the regex.
 type unit struct {
 	char       byte
 	start, end int
+	// escaped: a regex backslash precedes it. inClass: it sits in a [...] class.
+	escaped, inClass bool
 }
 
-// literalUnits splits the body of a quoted string (the bytes between the
-// quotes, from..to) into the characters of its value.
-func literalUnits(src []byte, from, to int) []unit {
+// regexUnits splits the body of a quoted string (the bytes between the quotes,
+// from..to) into the characters of its value and tells which are escaped and
+// which lie inside a character class.
+func regexUnits(src []byte, from, to int) []unit {
 	var us []unit
 	for i := from; i < to; {
 		n := 1
@@ -155,7 +160,33 @@ func literalUnits(src []byte, from, to int) []unit {
 			}
 		}
 		us = append(us, u)
-		i += n
+		i = u.end
+	}
+	esc, class, posix, first := false, false, false, 0
+	for i := range us {
+		c := us[i].char
+		us[i].escaped, us[i].inClass = esc, class
+		next := byte(0)
+		if i+1 < len(us) {
+			next = us[i+1].char
+		}
+		switch {
+		case esc:
+			esc = false
+		case c == '\\':
+			esc = true
+		case !class && c == '[':
+			class, first = true, i+1
+			if next == '^' {
+				first++
+			}
+		case class && c == '[' && next == ':':
+			posix = true
+		case posix && c == ']':
+			posix = false
+		case class && c == ']' && i != first:
+			class = false
+		}
 	}
 	return us
 }
@@ -176,35 +207,26 @@ func (RegexAnchor) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 		if !ok || !tpl.IsStringLiteral() || src[r.Start.Byte] != '"' {
 			continue
 		}
-		us := literalUnits(src, r.Start.Byte+1, r.End.Byte-1)
-		drop := func(desc string, u unit, repl string) {
-			out = append(out, newMutant(src, file, u.start, desc, splice(src, u.start, u.end, repl)))
+		from, to := r.Start.Byte+1, r.End.Byte-1
+		us := regexUnits(src, from, to)
+		emit := func(u unit, repl string) {
+			// The description names the whole pattern, so that two changes on
+			// one line are told apart in the equivalents file.
+			before := string(src[from:to])
+			after := string(src[from:u.start]) + repl + string(src[u.end:to])
+			out = append(out, newMutant(src, file, u.start,
+				"regex "+before+" -> "+after, splice(src, u.start, u.end, repl)))
 		}
-		escaped := make([]bool, len(us))
-		inClass := make([]bool, len(us))
-		esc, class := false, false
-		for i, u := range us {
-			escaped[i], inClass[i] = esc, class
-			switch {
-			case esc:
-				esc = false
-			case u.char == '\\':
-				esc = true
-			case u.char == '[':
-				class = true
-			case u.char == ']':
-				class = false
-			}
+		if len(us) > 0 && us[0].char == '^' {
+			emit(us[0], "")
 		}
-		if n := len(us); n > 0 && us[0].char == '^' {
-			drop("regex remove ^", us[0], "")
+		if last := len(us) - 1; last >= 0 && us[last].char == '$' &&
+			!us[last].escaped && !us[last].inClass {
+			emit(us[last], "")
 		}
-		if n := len(us); n > 0 && us[n-1].char == '$' && !escaped[n-1] && !inClass[n-1] {
-			drop("regex remove $", us[n-1], "")
-		}
-		for i, u := range us {
-			if u.char == '+' && !escaped[i] && !inClass[i] {
-				drop("regex + -> *", u, "*")
+		for _, u := range us {
+			if u.char == '+' && !u.escaped && !u.inClass {
+				emit(u, "*")
 			}
 		}
 	}
