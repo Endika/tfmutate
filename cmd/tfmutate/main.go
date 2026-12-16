@@ -161,9 +161,11 @@ func run(argv []string, stdout, stderr io.Writer) int {
 
 	if !cfg.List {
 		if cache := openCache(cfg, stderr); cache != nil {
-			service.VerdictCache = cache
-			service.ModuleFingerprinter = adapters.TreeFingerprint{}
-			service.ToolVersioner = adapters.TerraformVersion{}
+			service.Cache = &app.Cache{
+				Verdicts:      cache,
+				Fingerprinter: adapters.TreeFingerprint{},
+				Versioner:     adapters.TerraformVersion{},
+			}
 		}
 	}
 
