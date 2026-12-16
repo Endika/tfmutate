@@ -75,17 +75,15 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 
-	service, factory, err := newService(inv, scratch, stderr)
+	sink := &stderrSink{w: stderr}
+	service, err := newService(inv, scratch, sink.warn)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return 2
 	}
-	sink := &stderrSink{w: stderr}
 	opts := app.Options{
 		Since: inv.flags.Since, Files: inv.flags.Files, Jobs: inv.flags.Jobs, OnWarning: sink.warn,
 	}
-	// Not silenced by -q: a module whose detection is off must be visible.
-	factory.Warn = func(line string) { sink.warn(errors.New(line)) }
 	if inv.flags.List {
 		return listMutants(service, inv.module, opts, stdout, stderr)
 	}
@@ -188,16 +186,17 @@ func cancelOnSignal(ctx context.Context, cancel context.CancelFunc) (*atomic.Int
 
 // newService wires the adapters. The verdict cache is only opened when the
 // run will use it, not for --list.
-func newService(inv invocation, scratch string,
-	stderr io.Writer) (app.Service, *adapters.RunnerFactory, error) {
+func newService(inv invocation, scratch string, warn func(error)) (app.Service, error) {
 	cfg := inv.flags
 	factory := &adapters.RunnerFactory{
 		ScratchRoot: scratch, Isolate: cfg.Matrix, Timeout: inv.timeout, Terraform: adapters.Terraform{},
+		// Not silenced by -q: a module whose detection is off must be visible.
+		Warn: warn,
 	}
 	ops, err := operators.Resolve(inv.groups, inv.file.OperatorOverrides,
 		operators.Options{TagPrefixes: inv.prefixes})
 	if err != nil {
-		return app.Service{}, nil, err
+		return app.Service{}, err
 	}
 	service := app.Service{
 		Operators:   ops,
@@ -207,7 +206,7 @@ func newService(inv invocation, scratch string,
 		Source:      adapters.ModuleDir{},
 	}
 	if !cfg.List {
-		if cache := openCache(cfg, stderr); cache != nil {
+		if cache := openCache(cfg, warn); cache != nil {
 			service.Cache = &app.Cache{
 				Verdicts:      cache,
 				Fingerprinter: adapters.TreeFingerprint{},
@@ -215,7 +214,7 @@ func newService(inv invocation, scratch string,
 			}
 		}
 	}
-	return service, factory, nil
+	return service, nil
 }
 
 // stderrSink serialises what worker goroutines write to stderr.
@@ -281,7 +280,7 @@ func runMutation(ctx context.Context, service app.Service, inv invocation, opts 
 
 // openCache returns the verdict cache, or nil when it is disabled or no cache
 // directory can be determined (then a warning is printed once).
-func openCache(cfg config, stderr io.Writer) *adapters.DirCache {
+func openCache(cfg config, warn func(error)) *adapters.DirCache {
 	if cfg.NoCache {
 		return nil
 	}
@@ -289,12 +288,12 @@ func openCache(cfg config, stderr io.Writer) *adapters.DirCache {
 	if dir == "" {
 		base, err := os.UserCacheDir()
 		if err != nil {
-			outf(stderr, "tfmutate: warning: verdict cache disabled: %v\n", err)
+			warn(fmt.Errorf("verdict cache disabled: %w", err))
 			return nil
 		}
 		dir = filepath.Join(base, "tfmutate")
 	}
-	return &adapters.DirCache{Dir: dir, Warn: stderr}
+	return &adapters.DirCache{Dir: dir, Warn: warn}
 }
 
 // writeOperatorList prints one line per catalog operator, in catalog order:
@@ -326,6 +325,6 @@ func resolveTagPrefixes(s settings, module string,
 	if s.file.TagPrefixes != nil {
 		return *s.file.TagPrefixes, false, nil
 	}
-	prefixes, err = app.Service{Source: adapters.ModuleDir{}}.DetectTagPrefixes(module)
+	prefixes, err = app.DetectTagPrefixes(adapters.ModuleDir{}, module)
 	return prefixes, true, err
 }

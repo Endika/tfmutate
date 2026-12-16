@@ -34,8 +34,8 @@ func loadSettings(flags config, module string) (settings, error) {
 
 // timeout is --timeout, else the file's timeout, else the flag default.
 func (s settings) timeout() time.Duration {
-	if d, ok := s.file.TimeoutDuration(); ok && !s.flags.TimeoutSet {
-		return d
+	if s.file.TimeoutSet && !s.flags.TimeoutSet {
+		return s.file.Timeout
 	}
 	return s.flags.Timeout
 }

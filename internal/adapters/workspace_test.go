@@ -853,7 +853,7 @@ func TestCreateWarnsOncePerModuleThatDoesNotValidate(t *testing.T) {
 	var lines []string
 	bin := fakeTerraform(t, `if [ "$1" = validate ]; then exit 1; fi`)
 	f := factory(t, bin)
-	f.Warn = func(l string) { lines = append(lines, l) }
+	f.Warn = func(e error) { lines = append(lines, e.Error()) }
 	module := newModule(t)
 	for w := 0; w < 3; w++ {
 		if _, err := f.Create(context.Background(), module, w); err != nil {
@@ -867,7 +867,7 @@ func TestCreateWarnsOncePerModuleThatDoesNotValidate(t *testing.T) {
 
 func TestCreateDoesNotWarnWhenTheModuleValidates(t *testing.T) {
 	f := factory(t, fakeTerraform(t, `exit 0`))
-	f.Warn = func(l string) { t.Errorf("unexpected warning %q", l) }
+	f.Warn = func(e error) { t.Errorf("unexpected warning %q", e) }
 	if _, err := f.Create(context.Background(), newModule(t), 0); err != nil {
 		t.Fatal(err)
 	}

@@ -49,8 +49,8 @@ func TestDirCacheRoundTrip(t *testing.T) {
 }
 
 func TestDirCacheMissingEntryIsSilent(t *testing.T) {
-	var w strings.Builder
-	c := &DirCache{Dir: t.TempDir(), Warn: &w}
+	var w warnings
+	c := &DirCache{Dir: t.TempDir(), Warn: w.warn}
 	c.Get(key)
 	if w.Len() != 0 {
 		t.Errorf("warned on a plain miss: %q", w.String())
@@ -59,8 +59,8 @@ func TestDirCacheMissingEntryIsSilent(t *testing.T) {
 
 func TestDirCacheCorruptEntryIsAMissWarnedOnce(t *testing.T) {
 	dir := t.TempDir()
-	var w strings.Builder
-	c := &DirCache{Dir: dir, Warn: &w}
+	var w warnings
+	c := &DirCache{Dir: dir, Warn: w.warn}
 	// Truncated, JSON null, and decodable but without the schema marker.
 	for k, text := range map[string]string{"abc1": `{"killed": tr`, "abc2": `null`, "abc3": `{"killed":true}`} {
 		if err := os.MkdirAll(filepath.Join(dir, "ab"), 0o700); err != nil {
@@ -75,7 +75,7 @@ func TestDirCacheCorruptEntryIsAMissWarnedOnce(t *testing.T) {
 			t.Errorf("%s: corrupt entry was a hit", k)
 		}
 	}
-	if n := strings.Count(w.String(), "\n"); n != 1 || !strings.Contains(w.String(), "tfmutate: warning: ignoring unreadable cache entry") || !strings.Contains(w.String(), "abc1.json") {
+	if n := strings.Count(w.String(), "\n"); n != 1 || !strings.Contains(w.String(), "ignoring unreadable cache entry") || !strings.Contains(w.String(), "abc1.json") {
 		t.Errorf("want exactly one warning naming the first entry, got %q", w.String())
 	}
 	// A rewritten entry is usable again.
@@ -89,14 +89,14 @@ func TestDirCacheCorruptEntryIsAMissWarnedOnce(t *testing.T) {
 
 func TestDirCacheEmptyObjectIsAMissWithWarning(t *testing.T) {
 	dir := t.TempDir()
-	var w strings.Builder
+	var w warnings
 	if err := os.MkdirAll(filepath.Join(dir, "ab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "ab", "abc1.json"), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := (&DirCache{Dir: dir, Warn: &w}).Get("abc1"); ok || w.Len() == 0 {
+	if _, ok := (&DirCache{Dir: dir, Warn: w.warn}).Get("abc1"); ok || w.Len() == 0 {
 		t.Errorf("hit=%v warning=%q", ok, w.String())
 	}
 }
@@ -139,9 +139,8 @@ func TestDirCachePutFailsWhenDirIsAFile(t *testing.T) {
 
 func TestDirCacheConcurrentWritesNeverCorrupt(t *testing.T) {
 	dir := t.TempDir()
-	var w strings.Builder
-	var wmu sync.Mutex
-	c := &DirCache{Dir: dir, Warn: lockedWriter{&wmu, &w}}
+	var w warnings
+	c := &DirCache{Dir: dir, Warn: w.warn}
 	// Many writers on few keys, with readers racing them.
 	const writers, keys = 16, 4
 	var wg sync.WaitGroup
@@ -171,16 +170,24 @@ func TestDirCacheConcurrentWritesNeverCorrupt(t *testing.T) {
 	}
 }
 
-type lockedWriter struct {
-	mu *sync.Mutex
-	w  *strings.Builder
+type warnings struct {
+	mu    sync.Mutex
+	lines []string
 }
 
-func (l lockedWriter) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(p)
+func (w *warnings) warn(err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lines = append(w.lines, err.Error()+"\n")
 }
+
+func (w *warnings) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return strings.Join(w.lines, "")
+}
+
+func (w *warnings) Len() int { return len(w.String()) }
 
 func TestDirCacheShortestKeyWorks(t *testing.T) {
 	c := &DirCache{Dir: t.TempDir()}
@@ -225,7 +232,7 @@ func TestDirCacheRoundTripsInvalid(t *testing.T) {
 
 func TestDirCacheSchemaV1EntryIsAMiss(t *testing.T) {
 	dir := t.TempDir()
-	var w strings.Builder
+	var w warnings
 	if err := os.MkdirAll(filepath.Join(dir, "ab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +241,7 @@ func TestDirCacheSchemaV1EntryIsAMiss(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ab", key+".json"), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := (&DirCache{Dir: dir, Warn: &w}).Get(key); ok {
+	if got, ok := (&DirCache{Dir: dir, Warn: w.warn}).Get(key); ok {
 		t.Errorf("old-schema entry was a hit: %+v", got)
 	}
 }
