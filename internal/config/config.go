@@ -6,6 +6,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 
 	"github.com/Endika/tfmutate/internal/operators"
 )
@@ -83,10 +86,13 @@ func Find(module string) (path string, ok bool, err error) {
 	}
 }
 
+// maxFileSize bounds the configuration file: it is a handful of settings.
+const maxFileSize = 1048576 // 1 MiB
+
 // Load reads and validates a configuration file. An unknown field, a value of
 // the wrong type or an invalid timeout is an error that names file:line.
 func Load(path string) (Config, error) {
-	src, err := os.ReadFile(path)
+	src, err := readLimited(path)
 	if err != nil {
 		return Config{}, err
 	}
@@ -105,11 +111,9 @@ func Load(path string) (Config, error) {
 	if !ok {
 		return Config{}, fmt.Errorf("%s: unexpected body type %T", path, file.Body)
 	}
-	cfg := Config{Dir: filepath.Dir(abs)}
-	cfg.OperatorOverrides = map[string]operators.Override{}
+	cfg := Config{Dir: filepath.Dir(abs), OperatorOverrides: map[string]operators.Override{}}
 	seen := map[string]hcl.Range{} // operator name -> its first block
-	var aliasExtra []string
-	aliasUsed := false
+	var alias []string
 	// Source order, so the first error reported is the first one in the file.
 	items := make([]item, 0, len(body.Attributes)+len(body.Blocks))
 	for _, a := range body.Attributes {
@@ -120,80 +124,179 @@ func Load(path string) (Config, error) {
 	}
 	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.start, b.start) })
 	for _, it := range items {
-		if it.block != nil {
-			name, o, err := parseOperatorBlock(it.block)
-			if err != nil {
+		if it.attr != nil {
+			if err := parseTopAttr(&cfg, &alias, it.attr); err != nil {
 				return Config{}, err
 			}
-			if first, dup := seen[name]; dup {
-				return Config{}, fmt.Errorf("%s: operator %q is configured twice (first block at line %d)",
-					pos(it.block.TypeRange), name, first.Start.Line)
-			}
-			seen[name] = it.block.TypeRange
-			cfg.OperatorOverrides[name] = o
 			continue
 		}
-		attr := it.attr
-		name := attr.Name
-		var d hcl.Diagnostics
-		switch name {
-		case "operators":
-			d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Groups)
-			if !d.HasErrors() && cfg.Groups == nil {
-				cfg.Groups = []string{} // explicit [] stays distinguishable from absent
-			}
-		case "tag_prefixes":
-			var v []string
-			if d = gohcl.DecodeExpression(attr.Expr, nil, &v); !d.HasErrors() {
-				if v == nil {
-					v = []string{}
-				}
-				for _, p := range v {
-					if !strings.HasSuffix(p, ":") { // also rejects ""
-						return Config{}, fmt.Errorf("%s: tag_prefixes: %q must end with \":\"",
-							pos(attr.Expr.Range()), p)
-					}
-				}
-				cfg.TagPrefixes = &v
-			}
-		case "security_attributes_extra":
-			d = gohcl.DecodeExpression(attr.Expr, nil, &aliasExtra)
-			aliasUsed = true
-		case "equivalents":
-			d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Equivalents)
-		case "timeout":
-			if d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Timeout); !d.HasErrors() {
-				dur, perr := time.ParseDuration(cfg.Timeout)
-				if perr != nil {
-					return Config{}, fmt.Errorf("%s: timeout: %w", pos(attr.Expr.Range()), perr)
-				}
-				if dur < 0 {
-					return Config{}, fmt.Errorf("%s: timeout must not be negative", pos(attr.Expr.Range()))
-				}
-			}
-		default:
-			return Config{}, fmt.Errorf("%s: unknown field %q", pos(attr.NameRange), name)
+		name, o, err := parseOperatorBlock(it.block)
+		if err != nil {
+			return Config{}, err
 		}
-		if d.HasErrors() {
-			return Config{}, diagError(d)
+		if first, dup := seen[name]; dup {
+			return Config{}, fmt.Errorf("%s: operator %q is configured twice (first block at line %d)",
+				pos(it.block.TypeRange), name, first.Start.Line)
 		}
+		seen[name] = it.block.TypeRange
+		cfg.OperatorOverrides[name] = o
 	}
-	if aliasUsed {
-		cfg.DeprecatedSecurityAttributesExtra = true
-		o := cfg.OperatorOverrides["flip_bool"]
-		extra := map[string][]string{}
-		for k, v := range o.Extra {
-			extra[k] = v
-		}
-		for _, a := range aliasExtra {
-			if !slices.Contains(extra["attributes"], a) {
-				extra["attributes"] = append(extra["attributes"], a)
-			}
-		}
-		o.Extra = extra
-		cfg.OperatorOverrides["flip_bool"] = o
+	if cfg.DeprecatedSecurityAttributesExtra {
+		foldDeprecatedAlias(&cfg, alias)
 	}
 	return cfg, nil
+}
+
+// readLimited reads the file, refusing one larger than maxFileSize.
+func readLimited(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	src, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(src) > maxFileSize {
+		return nil, fmt.Errorf("%s: file is larger than %d bytes", path, maxFileSize)
+	}
+	return src, nil
+}
+
+// parseTopAttr reads one top-level attribute into cfg. The values of the
+// deprecated security_attributes_extra go to alias, to be folded in afterwards.
+func parseTopAttr(cfg *Config, alias *[]string, attr *hclsyntax.Attribute) error {
+	if !slices.Contains(topAttrs, attr.Name) {
+		return fmt.Errorf("%s: unknown field %q", pos(attr.NameRange), attr.Name)
+	}
+	if err := literalOnly(attr.Expr); err != nil {
+		return err
+	}
+	var d hcl.Diagnostics
+	switch attr.Name {
+	case "operators":
+		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Groups)
+		if !d.HasErrors() && cfg.Groups == nil {
+			cfg.Groups = []string{} // explicit [] stays distinguishable from absent
+		}
+	case "tag_prefixes":
+		var v []string
+		if d = gohcl.DecodeExpression(attr.Expr, nil, &v); !d.HasErrors() {
+			if v == nil {
+				v = []string{}
+			}
+			for _, p := range v {
+				if !strings.HasSuffix(p, ":") { // also rejects ""
+					return fmt.Errorf("%s: tag_prefixes: %q must end with \":\"",
+						pos(attr.Expr.Range()), p)
+				}
+			}
+			cfg.TagPrefixes = &v
+		}
+	case "security_attributes_extra":
+		d = gohcl.DecodeExpression(attr.Expr, nil, alias)
+		cfg.DeprecatedSecurityAttributesExtra = true
+	case "equivalents":
+		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Equivalents)
+	case "timeout":
+		if d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Timeout); !d.HasErrors() {
+			dur, perr := time.ParseDuration(cfg.Timeout)
+			if perr != nil {
+				return fmt.Errorf("%s: timeout: %w", pos(attr.Expr.Range()), perr)
+			}
+			if dur < 0 {
+				return fmt.Errorf("%s: timeout must not be negative", pos(attr.Expr.Range()))
+			}
+		}
+	}
+	if d.HasErrors() {
+		return diagError(d)
+	}
+	return nil
+}
+
+// topAttrs are the attributes accepted at the top level of the file.
+var topAttrs = []string{
+	"operators", "tag_prefixes", "security_attributes_extra", "equivalents", "timeout",
+}
+
+// foldDeprecatedAlias adds the values of security_attributes_extra to the
+// flip_bool override. Duplicates are dropped when the operators are resolved,
+// and the alias never changes whether flip_bool is enabled.
+func foldDeprecatedAlias(cfg *Config, alias []string) {
+	o := cfg.OperatorOverrides["flip_bool"]
+	o.Extra = maps.Clone(o.Extra)
+	if o.Extra == nil {
+		o.Extra = map[string][]string{}
+	}
+	o.Extra["attributes"] = append(slices.Clone(o.Extra["attributes"]), alias...)
+	cfg.OperatorOverrides["flip_bool"] = o
+}
+
+// literalOnly rejects every expression that is not a plain literal: a string,
+// number, bool or null, or a list or object made of them. References, function
+// calls, for expressions and interpolations are refused, so the file cannot
+// make the parser do work (or take memory) beyond its own size.
+func literalOnly(e hclsyntax.Expression) error {
+	switch v := e.(type) {
+	case *hclsyntax.LiteralValueExpr:
+		if v.Val.IsNull() {
+			return fmt.Errorf("%s: null is not allowed", pos(v.Range()))
+		}
+		return nil
+	case *hclsyntax.TemplateExpr:
+		for _, part := range v.Parts {
+			if err := literalOnly(part); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *hclsyntax.TemplateWrapExpr:
+		return literalOnly(v.Wrapped)
+	case *hclsyntax.TupleConsExpr:
+		for _, x := range v.Exprs {
+			if err := literalOnly(x); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *hclsyntax.ObjectConsExpr:
+		for _, it := range v.Items {
+			if err := literalOnly(it.KeyExpr); err != nil {
+				return err
+			}
+			if err := literalOnly(it.ValueExpr); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *hclsyntax.ObjectConsKeyExpr:
+		if hcl.ExprAsKeyword(v) != "" { // a bare identifier is a name, not a reference
+			return nil
+		}
+		return literalOnly(v.Wrapped)
+	}
+	return fmt.Errorf("%s: only literal values are allowed (found %s)", pos(e.Range()), describe(e))
+}
+
+func describe(e hclsyntax.Expression) string {
+	switch e.(type) {
+	case *hclsyntax.ForExpr:
+		return "a for expression"
+	case *hclsyntax.ScopeTraversalExpr, *hclsyntax.RelativeTraversalExpr, *hclsyntax.IndexExpr,
+		*hclsyntax.SplatExpr:
+		return "a reference"
+	case *hclsyntax.FunctionCallExpr:
+		return "a function call"
+	case *hclsyntax.ConditionalExpr:
+		return "a conditional"
+	case *hclsyntax.BinaryOpExpr, *hclsyntax.UnaryOpExpr:
+		return "an operator"
+	case *hclsyntax.ParenthesesExpr:
+		return "a parenthesized expression"
+	}
+	return fmt.Sprintf("an expression of type %T", e)
 }
 
 // item is an attribute or a block of the file body, ordered by position.
@@ -203,8 +306,8 @@ type item struct {
 	block *hclsyntax.Block
 }
 
-// parseOperatorBlock reads one operator "<name>" { ... } block. The rules on
-// names and lists are those of operators.ValidateOverride; errors name file:line.
+// parseOperatorBlock reads one operator "<name>" { ... } block. The operator
+// and its lists come from the catalog; errors name file:line.
 func parseOperatorBlock(b *hclsyntax.Block) (string, operators.Override, error) {
 	var o operators.Override
 	if b.Type != "operator" {
@@ -218,9 +321,7 @@ func parseOperatorBlock(b *hclsyntax.Block) (string, operators.Override, error) 
 	name := b.Labels[0]
 	spec, ok := operators.Lookup(name)
 	if !ok {
-		// ValidateOverride words the error and lists the valid names.
-		err := operators.ValidateOverride(name, o)
-		return "", o, fmt.Errorf("%s: %w", pos(b.LabelRanges[0]), err)
+		return "", o, fmt.Errorf("%s: %w", pos(b.LabelRanges[0]), operators.UnknownOperatorError(name))
 	}
 	if len(b.Body.Blocks) > 0 {
 		return "", o, fmt.Errorf("%s: unexpected block %q inside operator %q",
@@ -238,9 +339,6 @@ func parseOperatorBlock(b *hclsyntax.Block) (string, operators.Override, error) 
 		if err != nil {
 			return "", o, err
 		}
-		if err := spec.Validate(part); err != nil {
-			return "", o, fmt.Errorf("%s: %w", pos(attr.NameRange), err)
-		}
 		o = mergeOverride(o, part)
 	}
 	return name, o, nil
@@ -250,6 +348,9 @@ func parseOperatorBlock(b *hclsyntax.Block) (string, operators.Override, error) 
 // that holds only that attribute.
 func parseOperatorAttr(spec operators.Spec, attr *hclsyntax.Attribute) (operators.Override, error) {
 	var o operators.Override
+	if err := literalOnly(attr.Expr); err != nil {
+		return o, err
+	}
 	if attr.Name == "enabled" {
 		var v bool
 		if d := gohcl.DecodeExpression(attr.Expr, nil, &v); d.HasErrors() {
@@ -259,11 +360,16 @@ func parseOperatorAttr(spec operators.Spec, attr *hclsyntax.Attribute) (operator
 		return o, nil
 	}
 	base, extra := strings.CutSuffix(attr.Name, "_extra")
-	if !isListName(base) {
+	list, ok := spec.List(base)
+	if !ok {
+		valid := []string{"enabled"}
+		for _, n := range spec.ListNames() {
+			valid = append(valid, n, n+"_extra")
+		}
 		return o, fmt.Errorf("%s: unknown attribute %q in operator %q (valid: %s)",
-			pos(attr.NameRange), attr.Name, spec.Name, strings.Join(validAttrs(spec), ", "))
+			pos(attr.NameRange), attr.Name, spec.Name, strings.Join(valid, ", "))
 	}
-	if base == "swaps" {
+	if list.Kind == operators.KindSwaps {
 		swaps, err := decodeSwaps(attr)
 		if err != nil {
 			return o, err
@@ -279,9 +385,6 @@ func parseOperatorAttr(spec operators.Spec, attr *hclsyntax.Attribute) (operator
 	if d := gohcl.DecodeExpression(attr.Expr, nil, &v); d.HasErrors() {
 		return o, diagError(d)
 	}
-	if v == nil {
-		v = []string{}
-	}
 	if extra {
 		o.Extra = map[string][]string{base: v}
 	} else {
@@ -290,31 +393,10 @@ func parseOperatorAttr(spec operators.Spec, attr *hclsyntax.Attribute) (operator
 	return o, nil
 }
 
-// isListName reports whether some operator of the catalog has a list of that
-// name; whether this operator has it is up to Spec.Validate.
-func isListName(name string) bool {
-	for _, s := range operators.Catalog() {
-		for _, l := range s.Lists {
-			if l.Name == name {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// validAttrs lists the attributes an operator block of spec accepts.
-func validAttrs(spec operators.Spec) []string {
-	out := []string{"enabled"}
-	for _, l := range spec.Lists {
-		out = append(out, l.Name, l.Name+"_extra")
-	}
-	return out
-}
-
 const swapShape = `{attribute = "...", from = "...", to = "..."}`
 
-// decodeSwaps reads a list of {attribute, from, to} objects.
+// decodeSwaps reads a list of {attribute, from, to} objects. Keys may be bare
+// or quoted.
 func decodeSwaps(attr *hclsyntax.Attribute) ([]operators.Swap, error) {
 	tuple, ok := attr.Expr.(*hclsyntax.TupleConsExpr)
 	if !ok {
@@ -330,10 +412,12 @@ func decodeSwaps(attr *hclsyntax.Attribute) ([]operators.Swap, error) {
 		}
 		vals := map[string]string{}
 		for _, kv := range obj.Items {
-			key := hcl.ExprAsKeyword(kv.KeyExpr)
-			if key != "attribute" && key != "from" && key != "to" {
-				return nil, fmt.Errorf("%s: %s: unknown key %q (valid: attribute, from, to)",
-					pos(kv.KeyExpr.Range()), attr.Name, key)
+			key, err := swapKey(kv.KeyExpr)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", pos(kv.KeyExpr.Range()), attr.Name, err)
+			}
+			if _, dup := vals[key]; dup {
+				return nil, fmt.Errorf("%s: %s: key %q is set twice", pos(kv.KeyExpr.Range()), attr.Name, key)
 			}
 			var v string
 			if d := gohcl.DecodeExpression(kv.ValueExpr, nil, &v); d.HasErrors() {
@@ -350,6 +434,35 @@ func decodeSwaps(attr *hclsyntax.Attribute) ([]operators.Swap, error) {
 		swaps = append(swaps, operators.Swap{Attr: vals["attribute"], From: vals["from"], To: vals["to"]})
 	}
 	return swaps, nil
+}
+
+// swapKey returns the name of an object key, written as an identifier or as a
+// string literal, and checks that it is one of the keys of a swap. The key has
+// already passed literalOnly, so evaluating it is safe.
+func swapKey(k hclsyntax.Expression) (string, error) {
+	key := hcl.ExprAsKeyword(k)
+	if key == "" {
+		v, diags := k.Value(nil)
+		if diags.HasErrors() || v.Type() != cty.String {
+			return "", fmt.Errorf("a key must be an identifier or a string literal, found %s",
+				describeKey(k))
+		}
+		key = v.AsString()
+	}
+	if key != "attribute" && key != "from" && key != "to" {
+		return "", fmt.Errorf("unknown key %q (valid: attribute, from, to)", key)
+	}
+	return key, nil
+}
+
+func describeKey(k hclsyntax.Expression) string {
+	if w, ok := k.(*hclsyntax.ObjectConsKeyExpr); ok {
+		if l, ok := w.Wrapped.(*hclsyntax.LiteralValueExpr); ok {
+			return "a " + l.Val.Type().FriendlyName()
+		}
+		return describe(w.Wrapped)
+	}
+	return describe(k)
 }
 
 // mergeOverride combines two overrides that set different attributes.

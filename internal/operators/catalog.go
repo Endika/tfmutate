@@ -104,7 +104,8 @@ func mergeUnique[T comparable](base, more []T) []T {
 	return out
 }
 
-func (s Spec) list(name string) (ListSpec, bool) {
+// List returns the named list of the operator.
+func (s Spec) List(name string) (ListSpec, bool) {
 	for _, l := range s.Lists {
 		if l.Name == name {
 			return l, true
@@ -113,8 +114,8 @@ func (s Spec) list(name string) (ListSpec, bool) {
 	return ListSpec{}, false
 }
 
-// listNames returns the names of every list of the operator, of any kind.
-func (s Spec) listNames() []string {
+// ListNames returns the names of every list of the operator, of any kind.
+func (s Spec) ListNames() []string {
 	var names []string
 	for _, l := range s.Lists {
 		names = append(names, l.Name)
@@ -127,7 +128,7 @@ func (s Spec) listNames() []string {
 func (s Spec) Validate(o Override) error {
 	checkLists := func(m map[string][]string) error {
 		for _, name := range sortedKeys(m) {
-			l, ok := s.list(name)
+			l, ok := s.List(name)
 			if !ok {
 				return s.noList(name)
 			}
@@ -145,7 +146,7 @@ func (s Spec) Validate(o Override) error {
 		return err
 	}
 	if o.Swaps != nil || len(o.SwapsExtra) > 0 {
-		if _, ok := s.list("swaps"); !ok {
+		if _, ok := s.List("swaps"); !ok {
 			return s.noList("swaps")
 		}
 	}
@@ -153,7 +154,7 @@ func (s Spec) Validate(o Override) error {
 }
 
 func (s Spec) noList(name string) error {
-	names := s.listNames()
+	names := s.ListNames()
 	if len(names) == 0 {
 		return fmt.Errorf("operator %q has no list %q (it has no lists)", s.Name, name)
 	}
@@ -176,13 +177,19 @@ func Lookup(name string) (Spec, bool) {
 func ValidateOverride(name string, o Override) error {
 	s, ok := Lookup(name)
 	if !ok {
-		var names []string
-		for _, c := range Catalog() {
-			names = append(names, c.Name)
-		}
-		return fmt.Errorf("unknown operator %q (valid: %s)", name, strings.Join(names, ", "))
+		return UnknownOperatorError(name)
 	}
 	return s.Validate(o)
+}
+
+// UnknownOperatorError is the error for a name that is not in the catalog; it
+// lists the valid names.
+func UnknownOperatorError(name string) error {
+	var names []string
+	for _, c := range Catalog() {
+		names = append(names, c.Name)
+	}
+	return fmt.Errorf("unknown operator %q (valid: %s)", name, strings.Join(names, ", "))
 }
 
 func sortedKeys[V any](m map[string]V) []string {

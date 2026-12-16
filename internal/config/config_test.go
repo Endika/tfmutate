@@ -129,8 +129,8 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		"unknown operator": {"\noperator \"nope\" {}\n", ":2", "flip_bool, remove_kms"},
 		"unknown attribute": {"operator \"flip_bool\" {\n  enabled = true\n  bogus = 1\n}\n", ":3",
 			"valid: enabled, attributes, attributes_extra"},
-		"list not supported":       {"operator \"flip_bool\" {\n  functions = [\"x\"]\n}\n", ":2", "valid: attributes"},
-		"extra not supported":      {"operator \"remove_kms\" {\n\n  blocks_extra = [\"x\"]\n}\n", ":3", "valid: attributes"},
+		"list not supported":       {"operator \"flip_bool\" {\n  functions = [\"x\"]\n}\n", ":2", "valid: enabled, attributes"},
+		"extra not supported":      {"operator \"remove_kms\" {\n\n  blocks_extra = [\"x\"]\n}\n", ":3", "valid: enabled, attributes"},
 		"enabled wrong type":       {"operator \"flip_bool\" {\n  enabled = \"yes\"\n}\n", ":2", ""},
 		"list wrong type":          {"operator \"flip_bool\" {\n  attributes = \"a\"\n}\n", ":2", ""},
 		"list of numbers":          {"operator \"flip_bool\" {\n  attributes = [1, {}]\n}\n", ":2", ""},
@@ -143,8 +143,8 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		"swaps extra key": {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = \"b\", to = \"c\", why = \"d\" }]\n}\n", ":2",
 			`unknown key "why"`},
 		"swaps value not string":    {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = [1], to = \"c\" }]\n}\n", ":2", ""},
-		"swaps in operator without": {"operator \"flip_bool\" {\n  swaps = []\n}\n", ":2", "valid: attributes"},
-		"strings list in swaps":     {"operator \"value_swap\" {\n  attributes = [\"a\"]\n}\n", ":2", "valid: swaps"},
+		"swaps in operator without": {"operator \"flip_bool\" {\n  swaps = []\n}\n", ":2", "valid: enabled, attributes"},
+		"strings list in swaps":     {"operator \"value_swap\" {\n  attributes = [\"a\"]\n}\n", ":2", "valid: enabled, swaps"},
 		"list of num":               {"tag_prefixes = [1, {}]\n", ":1", ""},
 	}
 	for name, c := range cases {
@@ -257,7 +257,7 @@ operator "flip_bool" {
 		t.Fatal(err)
 	}
 	got := c.OperatorOverrides["flip_bool"].Extra["attributes"]
-	if !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
+	if !reflect.DeepEqual(got, []string{"a", "b", "b", "c"}) { // Resolve drops the duplicate
 		t.Fatalf("got %v", got)
 	}
 }
@@ -266,5 +266,94 @@ func TestLoadReportsTheFirstErrorAcrossBlocksAndAttributes(t *testing.T) {
 	p := write(t, t.TempDir(), FileName, "operator \"nope\" {}\nbogus = 1\n")
 	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), p+":1") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoadAliasDoesNotReenableAFlipBoolBlockThatIsOff(t *testing.T) {
+	c, err := Load(write(t, t.TempDir(), FileName, `
+security_attributes_extra = ["x"]
+operator "flip_bool" { enabled = false }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := c.OperatorOverrides["flip_bool"]; o.Enabled == nil || *o.Enabled {
+		t.Fatalf("flip_bool must stay disabled: %+v", o)
+	}
+	only, err := Load(write(t, t.TempDir(), FileName, "security_attributes_extra = [\"x\"]\n"))
+	if err != nil || only.OperatorOverrides["flip_bool"].Enabled != nil {
+		t.Fatalf("the alias alone must not enable flip_bool: %+v %v", only, err)
+	}
+}
+
+func TestLoadAcceptsLiteralsOnly(t *testing.T) {
+	cases := map[string]struct{ src, line, text string }{
+		"for in a top attribute": {"operators = [for x in [\"core\"] : x]\n", ":1", "found a for expression"},
+		"nested for":             {"\n\ntag_prefixes = [for a in [for b in [1] : b] : a]\n", ":3", "found a for expression"},
+		"interpolation":          {"equivalents = \"${var.x}.txt\"\n", ":1", "found a reference"},
+		"reference":              {"timeout = var.t\n", ":1", "found a reference"},
+		"function call":          {"equivalents = upper(\"a\")\n", ":1", "found a function call"},
+		"operator":               {"timeout = 1 + 2\n", ":1", "found an operator"},
+		"conditional":            {"timeout = true ? \"1s\" : \"2s\"\n", ":1", "found a conditional"},
+		"for in a block": {"operator \"flip_bool\" {\n  attributes = [for x in [\"a\"] : x]\n}\n", ":2",
+			"found a for expression"},
+		"function in a swap": {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", from = upper(\"b\"), to = \"c\" }]\n}\n", ":2",
+			"found a function call"},
+		"computed key":   {"operator \"value_swap\" {\n  swaps = [{ (var.k) = \"a\" }]\n}\n", ":2", "found a parenthesized expression"},
+		"null":           {"timeout = null\n", ":1", "null is not allowed"},
+		"null list":      {"operator \"flip_bool\" {\n  attributes = null\n}\n", ":2", "null is not allowed"},
+		"null swaps":     {"operator \"value_swap\" {\n  swaps = null\n}\n", ":2", "null is not allowed"},
+		"null enabled":   {"operator \"flip_bool\" {\n  enabled = null\n}\n", ":2", "null is not allowed"},
+		"numeric key":    {"operator \"value_swap\" {\n  swaps = [{ 1 = \"a\" }]\n}\n", ":2", "found a number"},
+		"repeated key":   {"operator \"value_swap\" {\n  swaps = [{ attribute = \"a\", \"attribute\" = \"b\" }]\n}\n", ":2", `key "attribute" is set twice`},
+		"unknown quoted": {"operator \"value_swap\" {\n  swaps = [{ \"why\" = \"a\" }]\n}\n", ":2", `unknown key "why"`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := write(t, t.TempDir(), FileName, c.src)
+			_, err := Load(p)
+			if err == nil || !strings.Contains(err.Error(), p+c.line) || !strings.Contains(err.Error(), c.text) {
+				t.Fatalf("want %s%s %q, got %v", p, c.line, c.text, err)
+			}
+		})
+	}
+	// Plain literals keep working, and a literal-only template is just a string.
+	ok := `
+operators = ["core"]
+equivalents = "a${"b"}.txt"
+timeout = "5s"
+operator "value_swap" {
+  swaps = [{ "attribute" = "a", from = "b", "to" = "c" }]
+}
+`
+	c, err := Load(write(t, t.TempDir(), FileName, ok))
+	if err != nil || c.Equivalents != "ab.txt" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if got := *c.OperatorOverrides["value_swap"].Swaps; !reflect.DeepEqual(got, []operators.Swap{{Attr: "a", From: "b", To: "c"}}) {
+		t.Errorf("quoted keys must work like bare ones: %v", got)
+	}
+}
+
+func TestLoadNestedForExpressionsAreRejectedFast(t *testing.T) {
+	src := "tag_prefixes = " + strings.Repeat("[for x in ", 40) + "[1]" + strings.Repeat(" : x]", 40) + "\n"
+	start := time.Now()
+	if _, err := Load(write(t, t.TempDir(), FileName, src)); err == nil || !strings.Contains(err.Error(), "for expression") {
+		t.Fatalf("got %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("took %v: the expression must not be evaluated", time.Since(start))
+	}
+}
+
+func TestLoadRefusesAFileOverOneMiB(t *testing.T) {
+	big := "# " + strings.Repeat("x", 1<<20) + "\n"
+	p := write(t, t.TempDir(), FileName, big)
+	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("got %v", err)
+	}
+	exact := "#" + strings.Repeat("x", 1<<20-2) + "\n" // exactly 1 MiB
+	if _, err := Load(write(t, t.TempDir(), FileName, exact)); err != nil {
+		t.Fatalf("a file of exactly 1 MiB must load: %v", err)
 	}
 }

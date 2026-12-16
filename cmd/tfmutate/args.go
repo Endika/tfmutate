@@ -36,7 +36,7 @@ type config struct {
 	// Settings that only come from .tfmutate.hcl (see mergeFile); read by
 	// resolveGroups, resolveTagPrefixes and the operator options.
 	ConfigPath string // the .tfmutate.hcl in use, "" when none
-	// Operators distinguishes absent (nil) from an explicit empty list; see resolveGroups.
+	// Groups distinguishes absent (nil) from an explicit empty list; see resolveGroups.
 	Groups []string
 	// OperatorOverrides are the operator "<name>" blocks, already validated by Load.
 	OperatorOverrides map[string]operators.Override

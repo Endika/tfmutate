@@ -1092,3 +1092,10 @@ func TestRunDeprecatedSecurityAttributesExtraWarns(t *testing.T) {
 		t.Errorf("code %d, err %q", code, errOut.String())
 	}
 }
+
+func TestRunDeprecatedAliasDoesNotReenableFlipBool(t *testing.T) {
+	module := operatorModule(t, "security_attributes_extra = [\"my_flag\"]\noperator \"flip_bool\" { enabled = false }\n")
+	if got := listDescriptions(t, module, "--operators", "security"); len(got) != 0 {
+		t.Errorf("got %q, want no mutants", got)
+	}
+}
