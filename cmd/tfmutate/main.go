@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/Endika/tfmutate/internal/adapters"
 	"github.com/Endika/tfmutate/internal/app"
@@ -49,11 +50,12 @@ func out(w io.Writer, s string)                 { _, _ = fmt.Fprint(w, s) }
 // invocation is a command line resolved against the module and its
 // .tfmutate.hcl: everything a run needs before any work starts.
 type invocation struct {
-	cfg         config
+	settings
 	module      string
 	groups      []operators.Group
 	prefixes    []string
 	equivalents string
+	timeout     time.Duration
 }
 
 func run(argv []string, stdout, stderr io.Writer) int {
@@ -80,14 +82,14 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 	sink := &stderrSink{w: stderr}
 	opts := app.Options{
-		Since: inv.cfg.Since, Files: inv.cfg.Files, Jobs: inv.cfg.Jobs, OnWarning: sink.warn,
+		Since: inv.flags.Since, Files: inv.flags.Files, Jobs: inv.flags.Jobs, OnWarning: sink.warn,
 	}
 	// Not silenced by -q: a module whose detection is off must be visible.
 	factory.Warn = func(line string) { sink.warn(errors.New(line)) }
-	if inv.cfg.List {
+	if inv.flags.List {
 		return listMutants(service, inv.module, opts, stdout, stderr)
 	}
-	if !inv.cfg.Quiet {
+	if !inv.flags.Quiet {
 		opts.OnProgress = sink.progress(cancel)
 	}
 	return runMutation(ctx, service, inv, opts, received, stdout, stderr)
@@ -119,24 +121,24 @@ func resolveInvocation(argv []string, stdout, stderr io.Writer) (
 		outf(stderr, "tfmutate: %s: not a directory\n", cfg.Module)
 		return inv, 2, true
 	}
-	cfg, used, err := loadFileConfig(cfg, module)
+	set, err := loadSettings(cfg, module)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
 	}
-	if used != "" && !cfg.Quiet {
-		outf(stderr, "tfmutate: using config %s\n", used)
+	if set.filePath != "" && !cfg.Quiet {
+		outf(stderr, "tfmutate: using config %s\n", set.filePath)
 	}
-	groups, err := resolveGroups(cfg)
+	groups, err := set.groups()
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
 	}
 	if cfg.ListOperators {
-		writeOperatorList(stdout, groups, cfg.OperatorOverrides)
+		writeOperatorList(stdout, groups, set.file.OperatorOverrides)
 		return inv, 0, true
 	}
-	prefixes, auto, err := resolveTagPrefixes(cfg, module, groups)
+	prefixes, auto, err := resolveTagPrefixes(set, module, groups)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
@@ -144,7 +146,7 @@ func resolveInvocation(argv []string, stdout, stderr io.Writer) (
 	if auto && len(prefixes) > 0 && !cfg.Quiet {
 		outf(stderr, "tfmutate: tag prefixes: %s (auto)\n", strings.Join(prefixes, ", "))
 	}
-	equivalents, err := resolveEquivalents(cfg.Equivalents)
+	equivalents, err := resolveEquivalents(set.equivalentsPath())
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
@@ -155,7 +157,7 @@ func resolveInvocation(argv []string, stdout, stderr io.Writer) (
 			return inv, 2, true
 		}
 	}
-	return invocation{cfg, module, groups, prefixes, equivalents}, 0, false
+	return invocation{set, module, groups, prefixes, equivalents, set.timeout()}, 0, false
 }
 
 // cancelOnSignal cancels the run on the first SIGINT, SIGTERM or SIGHUP. The
@@ -188,11 +190,11 @@ func cancelOnSignal(ctx context.Context, cancel context.CancelFunc) (*atomic.Int
 // run will use it, not for --list.
 func newService(inv invocation, scratch string,
 	stderr io.Writer) (app.Service, *adapters.RunnerFactory, error) {
-	cfg := inv.cfg
+	cfg := inv.flags
 	factory := &adapters.RunnerFactory{
-		ScratchRoot: scratch, Isolate: cfg.Matrix, Timeout: cfg.Timeout, Terraform: adapters.Terraform{},
+		ScratchRoot: scratch, Isolate: cfg.Matrix, Timeout: inv.timeout, Terraform: adapters.Terraform{},
 	}
-	ops, err := operators.Resolve(inv.groups, cfg.OperatorOverrides,
+	ops, err := operators.Resolve(inv.groups, inv.file.OperatorOverrides,
 		operators.Options{TagPrefixes: inv.prefixes})
 	if err != nil {
 		return app.Service{}, nil, err
@@ -270,7 +272,7 @@ func runMutation(ctx context.Context, service app.Service, inv invocation, opts 
 		outf(stderr, "tfmutate: %v\n", err)
 		return 2
 	}
-	outln(stdout, render(report, inv.cfg.Matrix))
+	outln(stdout, render(report, inv.flags.Matrix))
 	if report.Passed() {
 		return 0
 	}
@@ -316,13 +318,13 @@ func writeOperatorList(
 // "tag_prefixes" list of .tfmutate.hcl (an empty list means no prefix rule),
 // else the prefixes detected from the module (auto is then true). Nothing is
 // read when the tags group is not selected.
-func resolveTagPrefixes(cfg config, module string,
+func resolveTagPrefixes(s settings, module string,
 	groups []operators.Group) (prefixes []string, auto bool, err error) {
 	if !slices.Contains(groups, operators.GroupTags) {
 		return nil, false, nil
 	}
-	if cfg.TagPrefixes != nil {
-		return *cfg.TagPrefixes, false, nil
+	if s.file.TagPrefixes != nil {
+		return *s.file.TagPrefixes, false, nil
 	}
 	prefixes, err = app.Service{Source: adapters.ModuleDir{}}.DetectTagPrefixes(module)
 	return prefixes, true, err

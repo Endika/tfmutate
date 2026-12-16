@@ -4,40 +4,48 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	tfconfig "github.com/Endika/tfmutate/internal/config"
 	"github.com/Endika/tfmutate/internal/operators"
 )
 
-// loadFileConfig merges the nearest .tfmutate.hcl above the module into cfg.
-// Precedence: explicit flag > file > default.
-// It also returns the path of the file used ("" when there is none).
-func loadFileConfig(cfg config, module string) (config, string, error) {
+// settings are the two inputs of a run, kept apart: what the command line
+// gave and what the nearest .tfmutate.hcl says. Each effective setting is
+// resolved from both, with the precedence explicit flag > file > default.
+type settings struct {
+	flags    config
+	file     tfconfig.Config // zero value when there is no file
+	filePath string          // "" when there is no file
+}
+
+// loadSettings pairs the command line with the nearest .tfmutate.hcl above the module.
+func loadSettings(flags config, module string) (settings, error) {
 	path, ok, err := tfconfig.Find(module)
 	if err != nil || !ok {
-		return cfg, "", err
+		return settings{flags: flags}, err
 	}
 	fc, err := tfconfig.Load(path)
 	if err != nil {
-		return cfg, "", err
+		return settings{flags: flags}, err
 	}
-	cfg = mergeFile(cfg, fc)
-	cfg.ConfigPath = path
-	return cfg, path, nil
+	return settings{flags: flags, file: fc, filePath: path}, nil
 }
 
-// mergeFile applies the file settings that the command line did not set.
-func mergeFile(cfg config, fc tfconfig.Config) config {
-	if !cfg.EquivalentsSet {
-		cfg.Equivalents = fc.EquivalentsPath()
+// timeout is --timeout, else the file's timeout, else the flag default.
+func (s settings) timeout() time.Duration {
+	if d, ok := s.file.TimeoutDuration(); ok && !s.flags.TimeoutSet {
+		return d
 	}
-	if d, ok := fc.TimeoutDuration(); ok && !cfg.TimeoutSet {
-		cfg.Timeout = d
+	return s.flags.Timeout
+}
+
+// equivalentsPath is --equivalents (even ""), else the file's, else "" (none).
+func (s settings) equivalentsPath() string {
+	if s.flags.EquivalentsSet {
+		return s.flags.Equivalents
 	}
-	cfg.Groups = fc.Groups
-	cfg.OperatorOverrides = fc.OperatorOverrides
-	cfg.TagPrefixes = fc.TagPrefixes
-	return cfg
+	return s.file.EquivalentsPath()
 }
 
 // resolveEquivalents checks that the chosen equivalents file exists; "" means none.
@@ -51,17 +59,17 @@ func resolveEquivalents(path string) (string, error) {
 	return path, nil
 }
 
-// resolveGroups picks the operator groups: explicit --operators, else the
+// groups picks the operator groups: explicit --operators, else the
 // "operators" setting of .tfmutate.hcl, else core. Either source is validated.
-func resolveGroups(cfg config) ([]operators.Group, error) {
+func (s settings) groups() ([]operators.Group, error) {
 	switch {
-	case cfg.OperatorsSet:
-		return operators.ParseGroups(cfg.OperatorsSpec)
-	case cfg.Groups != nil:
+	case s.flags.OperatorsSet:
+		return operators.ParseGroups(s.flags.OperatorsSpec)
+	case s.file.Groups != nil:
 		// An explicit empty list is an error, like --operators "".
-		g, err := operators.ParseGroups(strings.Join(cfg.Groups, ","))
+		g, err := operators.ParseGroups(strings.Join(s.file.Groups, ","))
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", cfg.ConfigPath, err)
+			return nil, fmt.Errorf("%s: %w", s.filePath, err)
 		}
 		return g, nil
 	}

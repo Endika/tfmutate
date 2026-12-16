@@ -7,8 +7,6 @@ import (
 	"io"
 	"strings"
 	"time"
-
-	"github.com/Endika/tfmutate/internal/operators"
 )
 
 func defaultTimeout() time.Duration { return 10 * time.Minute }
@@ -32,15 +30,6 @@ type config struct {
 	NoCache        bool
 	OperatorsSpec  string // --operators value, e.g. "core,tags" or "all"
 	OperatorsSet   bool   // --operators was given, so it beats .tfmutate.hcl
-
-	// Settings that only come from .tfmutate.hcl (see mergeFile); read by
-	// resolveGroups, resolveTagPrefixes and the operator options.
-	ConfigPath string // the .tfmutate.hcl in use, "" when none
-	// Groups distinguishes absent (nil) from an explicit empty list; see resolveGroups.
-	Groups []string
-	// OperatorOverrides are the operator "<name>" blocks, already validated by Load.
-	OperatorOverrides map[string]operators.Override
-	TagPrefixes       *[]string // nil means auto-detect
 }
 
 func usageText() string {
