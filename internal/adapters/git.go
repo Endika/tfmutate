@@ -72,12 +72,12 @@ func (GitChangeDetector) ChangedLines(module, since string) (map[string]map[int]
 	if err != nil {
 		return nil, false, err
 	}
-	names, err := runGit(root, "diff", "--name-only", since, "--", rel)
+	names, err := runGit(abs, "diff", "--name-only", "--relative", "-z", since, "--", ".")
 	if err != nil {
 		return nil, false, err
 	}
-	for _, name := range strings.Fields(string(names)) {
-		if strings.Contains(name, "/tests/") {
+	for _, name := range strings.Split(string(names), "\x00") {
+		if strings.HasPrefix(name, "tests/") {
 			return nil, true, nil
 		}
 	}

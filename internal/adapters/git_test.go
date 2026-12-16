@@ -82,3 +82,37 @@ func TestGitChangeDetectorErrors(t *testing.T) {
 		t.Fatal("not a repo must fail")
 	}
 }
+
+func rootModuleRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	writeFile(t, filepath.Join(repo, "main.tf"), "a\nb\nc\n")
+	writeFile(t, filepath.Join(repo, "tests", "t.tftest.hcl"), "x\n")
+	writeFile(t, filepath.Join(repo, "modules", "child", "main.tf"), "x\n")
+	writeFile(t, filepath.Join(repo, "modules", "child", "tests", "c.tftest.hcl"), "x\n")
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-q", "-m", "init")
+	return repo
+}
+
+func TestGitChangeDetectorAllWhenTestsOfARootModuleChange(t *testing.T) {
+	repo := rootModuleRepo(t)
+	writeFile(t, filepath.Join(repo, "tests", "t.tftest.hcl"), "y\n")
+	_, all, err := GitChangeDetector{}.ChangedLines(repo, "HEAD")
+	if err != nil || !all {
+		t.Fatalf("all=%v err=%v", all, err)
+	}
+}
+
+func TestGitChangeDetectorIgnoresTestsOfNestedModules(t *testing.T) {
+	repo := rootModuleRepo(t)
+	writeFile(t, filepath.Join(repo, "modules", "child", "tests", "c.tftest.hcl"), "y\n")
+	_, all, err := GitChangeDetector{}.ChangedLines(repo, "HEAD")
+	if err != nil || all {
+		t.Fatalf("all=%v err=%v", all, err)
+	}
+}
