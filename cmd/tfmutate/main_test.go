@@ -1065,7 +1065,7 @@ func TestRunLogicGroup(t *testing.T) {
 	module := func(cfg string) string {
 		m := operatorModule(t, cfg)
 		writeAt(t, filepath.Join(m, "l.tf"), "locals {\n  n = var.a ? 1 : 2\n  o = var.a == var.b\n}\n"+
-			"resource \"r\" \"y\" {\n  depends_on = [r.x]\n  lifecycle {\n    ignore_changes = [tags]\n  }\n}\n")
+			"data \"r\" \"y\" {\n  depends_on = [r.x]\n}\nresource \"r\" \"z\" {\n  depends_on = [r.x]\n  lifecycle {\n    ignore_changes = [tags]\n  }\n}\n")
 		return m
 	}
 	logic := []string{"ternary swap var.a", "== -> !=", "remove depends_on", "ignore_changes remove tags"}
@@ -1078,9 +1078,17 @@ func TestRunLogicGroup(t *testing.T) {
 		}
 		return n
 	}
+	// ignore_changes_removal is opt-in inside the group.
 	got := listDescriptions(t, module(""), "--operators", "logic")
+	if !slices.Equal(got, logic[:3]) {
+		t.Errorf("--operators logic: %q, want %q", got, logic[:3])
+	}
+	got = listDescriptions(t, module("operator \"ignore_changes_removal\" { enabled = true }\n"), "--operators", "logic")
 	if !slices.Equal(got, logic) {
-		t.Errorf("--operators logic: %q, want %q", got, logic)
+		t.Errorf("--operators logic with ignore_changes_removal: %q, want %q", got, logic)
+	}
+	if got := listDescriptions(t, module("operator \"ignore_changes_removal\" { enabled = true }\n")); !slices.Contains(got, logic[3]) {
+		t.Errorf("ignore_changes_removal enabled alone: %q", got)
 	}
 	for _, g := range [][]string{listDescriptions(t, module("")), listDescriptions(t, module(""), "--operators", "core,security,tags,contract")} {
 		if slices.Contains(g, logic[0]) || slices.Contains(g, logic[2]) || slices.Contains(g, logic[3]) {
@@ -1101,7 +1109,7 @@ func TestRunLogicGroup(t *testing.T) {
 		t.Errorf("all: %q", all)
 	}
 	off := listDescriptions(t, module("operator \"ternary_swap\" { enabled = false }\n"), "--operators", "logic")
-	if !slices.Equal(off, logic[1:]) {
+	if !slices.Equal(off, logic[1:3]) {
 		t.Errorf("ternary_swap disabled: %q", off)
 	}
 	on := listDescriptions(t, module("operator \"ternary_swap\" { enabled = true }\n"))
@@ -1133,9 +1141,10 @@ func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
 			t.Errorf("%s is not listed as an inactive O operator: %q", name, out.String())
 		}
 	}
-	// The logic operators are D inside a group that is selected here.
-	if !strings.Contains(out.String(), "ternary_swap logic D active\n") {
-		t.Errorf("ternary_swap is not listed as an active D operator: %q", out.String())
+	// The logic operators are D inside a group that is selected here, but one.
+	if !strings.Contains(out.String(), "ternary_swap logic D active\n") ||
+		!strings.Contains(out.String(), "ignore_changes_removal logic O inactive\n") {
+		t.Errorf("logic operators are not listed as expected: %q", out.String())
 	}
 	for _, name := range []string{"flip_variable_default", "remove_optional_default", "loosen_type"} {
 		if !strings.Contains(out.String(), name+" contract O inactive\n") {

@@ -91,12 +91,19 @@ func boolFlip(e hclsyntax.Expression) (r hcl.Range, repl string, ok bool) {
 	return lit.Range(), "true", true
 }
 
-// AttributeRemoval removes each listed attribute, one at a time.
-type AttributeRemoval struct{ Attrs []string }
+// AttributeRemoval removes each listed attribute, one at a time. With Blocks
+// set, only the attributes directly in top-level blocks of those types.
+type AttributeRemoval struct{ Attrs, Blocks []string }
 
 // Mutate implements domain.Operator.
 func (o AttributeRemoval) Mutate(file string, src []byte) ([]domain.Mutant, error) {
-	attrs, err := attributes(src, file, nil)
+	var attrs []*hclsyntax.Attribute
+	var err error
+	if len(o.Blocks) > 0 {
+		attrs, err = topLevelBlockAttributes(src, file, o.Blocks)
+	} else {
+		attrs, err = attributes(src, file, nil)
+	}
 	if err != nil {
 		return nil, err
 	}

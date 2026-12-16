@@ -12,14 +12,10 @@ import (
 	"github.com/Endika/tfmutate/internal/domain"
 )
 
-// conditionNodes returns every node of the given kind found in the condition
-// expressions, ordered by offset. The literal text of strings and comments is
-// not walked, so nothing inside it is picked, but the interpolations are.
-func conditionNodes[T hclsyntax.Node](src []byte, file string) ([]T, error) {
-	exprs, err := conditionExprs(src, file)
-	if err != nil {
-		return nil, err
-	}
+// nodesIn returns every node of kind T found in the expressions, ordered by
+// offset. The literal text of strings and comments is not walked, so nothing
+// inside it is picked, but the interpolations are.
+func nodesIn[T hclsyntax.Node](exprs []hclsyntax.Expression) []T {
 	var out []T
 	for _, e := range exprs {
 		_ = hclsyntax.VisitAll(e, func(n hclsyntax.Node) hcl.Diagnostics {
@@ -30,7 +26,17 @@ func conditionNodes[T hclsyntax.Node](src []byte, file string) ([]T, error) {
 		})
 	}
 	sortByOffset(out, func(n T) int { return n.Range().Start.Byte })
-	return out, nil
+	return out
+}
+
+// conditionNodes returns every node of the given kind found in the condition
+// expressions, ordered by offset.
+func conditionNodes[T hclsyntax.Node](src []byte, file string) ([]T, error) {
+	exprs, err := conditionExprs(src, file)
+	if err != nil {
+		return nil, err
+	}
+	return nodesIn[T](exprs), nil
 }
 
 func newMutant(src []byte, file string, off int, desc, text string) domain.Mutant {
