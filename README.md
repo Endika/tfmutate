@@ -282,8 +282,10 @@ make mutation   # gremlins; fails on any surviving or uncovered mutant
 ```
 
 `make mutation BASE=origin/main` mutates only the lines changed since that
-ref, as CI does. The end-to-end test runs `examples/basic` and is skipped when
-`terraform` is not installed.
+ref, as CI does. It ends with the list of mutants to fix (file, line, column,
+mutator); on GitHub Actions they are also annotations on the diff. The
+end-to-end test runs `examples/basic` and is skipped when `terraform` is not
+installed.
 
 ## License
 
