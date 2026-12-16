@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/Endika/tfmutate/compare/v0.1.1...v0.1.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cache:** leave git metadata out of the fingerprint and the workspace copy ([506151f](https://github.com/Endika/tfmutate/commit/506151fe1ca9e8c6cd6cc5fc6230d73ff56208a8))
+
 ## [0.1.1](https://github.com/Endika/tfmutate/compare/v0.1.0...v0.1.1) (2026-12-16)
 
 
