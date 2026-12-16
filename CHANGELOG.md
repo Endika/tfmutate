@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.1.0](https://github.com/Endika/tfmutate/compare/v0.0.1...v0.1.0) (2026-12-16)
+
+
+### Features
+
+* **config:** configure each operator with operator blocks ([a181e13](https://github.com/Endika/tfmutate/commit/a181e13cf12ecb2f8622df1af4495ce33eb99fe0))
+* **operators:** add number, contains, regex anchor and affix core operators ([33d9205](https://github.com/Endika/tfmutate/commit/33d9205b26b4d9dd4945f0ee9f7944c3afd94fea))
+* **operators:** add opt-in AWS value, extended flip and open CIDR operators ([cc94d28](https://github.com/Endika/tfmutate/commit/cc94d2804b8c8e1da9d0b3ff2e2856e9b0119fbb))
+* **operators:** add opt-in logic group with ternary, expression, depends_on and ignore_changes operators ([ed246bf](https://github.com/Endika/tfmutate/commit/ed246bfc3c826c782ba33b331eb41f7cdc74be12))
+* **operators:** add opt-in variable default, optional default and type operators ([a5ce6c8](https://github.com/Endika/tfmutate/commit/a5ce6c893a815450846f5fb07bbc9080a2b56d79))
+
+
+### Bug Fixes
+
+* **config:** accept only literal values and tighten swaps parsing ([f54c4af](https://github.com/Endika/tfmutate/commit/f54c4af4f0c211c7285baaa7d18586645402dd06))
+* **equivalents:** keep reading compact entries as before ([1c2e924](https://github.com/Endika/tfmutate/commit/1c2e924e5f07d5d656a12773c39a01e872bbfd3d))
+* **operators:** drop logic mutants that duplicate others and narrow depends_on ([ecc1985](https://github.com/Endika/tfmutate/commit/ecc19858a15555f974584c5da5cd1d5e6a8047c9))
+* **operators:** keep every mutant description declarable ([898d22b](https://github.com/Endika/tfmutate/commit/898d22be5e16620f5b392dd5652a5787bfc9345e))
+* **operators:** make mutant descriptions unique and single-line ([c0ed1f0](https://github.com/Endika/tfmutate/commit/c0ed1f0794c4ecc4fbff10db01d30826f995df6d))
+* **operators:** narrow security value swaps and open CIDR to meaningful sites ([3e6dfea](https://github.com/Endika/tfmutate/commit/3e6dfea4bb3eeff308d0087e9e4377475823a479))
+
 ## 0.0.1
 
 Initial release.
