@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/Endika/tfmutate/compare/v1.0.0...v1.0.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **adapters:** stop terraform with SIGINT so providers survive to clean up ([a94110a](https://github.com/Endika/tfmutate/commit/a94110a175e8204d4d51f6f22720a4eec60222a4))
+
 ## [1.0.0](https://github.com/Endika/tfmutate/compare/v0.1.3...v1.0.0) (2026-12-16)
 
 
