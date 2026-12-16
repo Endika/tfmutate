@@ -29,9 +29,7 @@ type Service struct {
 	Runners     domain.RunnerFactory
 	Changes     domain.ChangeDetector
 	Equivalents domain.EquivalentsRepository
-	ReadFiles   func(module string) (map[string][]byte, error)
-	ReadTests   func(module string) (map[string][]byte, error)
-	ListTests   func(module string) ([]string, error)
+	Source      domain.ModuleSource
 
 	// Cache is nil when the verdict cache is disabled.
 	Cache *Cache
@@ -59,7 +57,7 @@ type Options struct {
 // Select returns the mutants to run: all of them, or only those on lines
 // changed since the reference, then only those in opts.Files when given.
 func (s Service) Select(module string, opts Options) ([]domain.Mutant, error) {
-	files, err := s.ReadFiles(module)
+	files, err := s.Source.Files(module)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +108,7 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 	if err != nil {
 		return domain.Report{}, err
 	}
-	tests, err := s.ListTests(module)
+	tests, err := s.Source.TestIDs(module)
 	if err != nil {
 		return domain.Report{}, err
 	}

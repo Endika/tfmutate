@@ -17,14 +17,14 @@ func writeFile(t *testing.T, path, text string) {
 	}
 }
 
-func TestReadModuleFilesNormalizesCRLF(t *testing.T) {
+func TestModuleDirFilesNormalizesCRLF(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "main.tf"), "a = 1\r\nb = 2\r\n")
 	writeFile(t, filepath.Join(dir, "vars.tf"), "x\n")
 	writeFile(t, filepath.Join(dir, "notes.md"), "no")
 	writeFile(t, filepath.Join(dir, "sub", "deep.tf"), "no")
 
-	got, err := ReadModuleFiles(dir)
+	got, err := ModuleDir{}.Files(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestReadModuleFilesNormalizesCRLF(t *testing.T) {
 	}
 }
 
-func TestListTests(t *testing.T) {
+func TestModuleDirTestIDs(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "tests", "b.tftest.hcl"), "run \"two\" {\n}\n")
 	writeFile(t, filepath.Join(dir, "tests", "c.tftest.hcl"), "run {\n}\n\nrun \"x\" {\n}\n")
@@ -42,7 +42,7 @@ func TestListTests(t *testing.T) {
 		"variables {\n  x = 1\n}\n\nrun \"one\" {\n  command = plan\n}\n\n# run \"commented\" {\n# }\n\nrun \"three\" {\n}\r\n")
 	writeFile(t, filepath.Join(dir, "tests", "ignored.txt"), "run \"no\" {\n}\n")
 
-	got, err := ListTests(dir)
+	got, err := ModuleDir{}.TestIDs(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,35 +52,35 @@ func TestListTests(t *testing.T) {
 	}
 }
 
-func TestListTestsWithoutTestsDir(t *testing.T) {
-	got, err := ListTests(t.TempDir())
+func TestModuleDirTestIDsWithoutTestsDir(t *testing.T) {
+	got, err := ModuleDir{}.TestIDs(t.TempDir())
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, %v", got, err)
 	}
 }
 
-func TestListTestsReportsParseErrors(t *testing.T) {
+func TestModuleDirTestIDsReportsParseErrors(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "tests", "a.tftest.hcl"), "run \"x\" {\n")
-	if _, err := ListTests(dir); err == nil {
+	if _, err := (ModuleDir{}).TestIDs(dir); err == nil {
 		t.Fatal("expected an error")
 	}
 }
 
-func TestReadModuleTests(t *testing.T) {
+func TestModuleDirTests(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "tests", "a.tftest.hcl"), "run \"x\" {\r\n}\r\n")
 	writeFile(t, filepath.Join(dir, "tests", "notes.md"), "no")
 	writeFile(t, filepath.Join(dir, "tests", "sub", "deep.tftest.hcl"), "no")
 	writeFile(t, filepath.Join(dir, "top.tftest.hcl"), "no")
-	got, err := ReadModuleTests(dir)
+	got, err := ModuleDir{}.Tests(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := map[string][]byte{"a.tftest.hcl": []byte("run \"x\" {\n}\n")}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if none, err := ReadModuleTests(t.TempDir()); err != nil || len(none) != 0 {
+	if none, err := (ModuleDir{}).Tests(t.TempDir()); err != nil || len(none) != 0 {
 		t.Errorf("no tests dir: %v, %v", none, err)
 	}
 }

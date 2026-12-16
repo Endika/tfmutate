@@ -271,6 +271,16 @@ type ChangeDetector interface {
 	ChangedLines(module, since string) (lines map[string]map[int]bool, all bool, err error)
 }
 
+// ModuleSource reads the parts of a module that mutation testing works on.
+type ModuleSource interface {
+	// Files returns {file name: text} of the module's top-level .tf files.
+	Files(module string) (map[string][]byte, error)
+	// Tests returns {file name: text} of the module's test files.
+	Tests(module string) (map[string][]byte, error)
+	// TestIDs returns the identifiers of the module's test runs.
+	TestIDs(module string) ([]string, error)
+}
+
 // EquivalentsRepository loads the declared equivalent mutants.
 type EquivalentsRepository interface {
 	Load() (Equivalents, error)
