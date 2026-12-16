@@ -268,6 +268,9 @@ blocks.
   the exit code is `2`.
 - **Local modules.** Modules called through `./` or `../` count for the cache,
   but only the module directory is copied into the workspace where mutants run.
+- **Stopping terraform.** When a mutant is detected early or a run times out,
+  tfmutate stops terraform as Ctrl-C does, so `terraform test` still destroys
+  what `apply` runs created; it waits up to 2 minutes before killing it.
 
 ## Development
 
