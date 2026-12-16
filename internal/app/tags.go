@@ -1,15 +1,18 @@
 package app
 
-import "github.com/Endika/tfmutate/internal/operators"
+import (
+	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/operators"
+)
 
 // DetectTagPrefixes deduces the tag namespaces used by the module's files and
 // tests.
-func (s Service) DetectTagPrefixes(module string) ([]string, error) {
-	files, err := s.Source.Files(module)
+func DetectTagPrefixes(src domain.ModuleSource, module string) ([]string, error) {
+	files, err := src.Files(module)
 	if err != nil {
 		return nil, err
 	}
-	tests, err := s.Source.Tests(module)
+	tests, err := src.Tests(module)
 	if err != nil {
 		return nil, err
 	}

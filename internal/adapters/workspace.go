@@ -32,10 +32,10 @@ type RunnerFactory struct {
 	Isolate     bool
 	Timeout     time.Duration
 	Terraform   Terraform
-	// Warn receives one line per module whose unmutated template does not pass
+	// Warn receives one warning per module whose unmutated template does not pass
 	// terraform validate (INVALID detection is then off); nil is silent. It
 	// may be called from any goroutine, once per module.
-	Warn func(line string)
+	Warn func(error)
 
 	mu    sync.Mutex
 	ready map[string]bool // abs module path -> template built
@@ -164,7 +164,7 @@ func (f *RunnerFactory) markReady(abs string, validates bool) {
 	f.ready[abs] = true
 	f.validates[abs] = validates
 	if !validates && f.Warn != nil {
-		f.Warn(filepath.Base(abs) + ": does not validate standalone; INVALID detection off")
+		f.Warn(errors.New(filepath.Base(abs) + ": does not validate standalone; INVALID detection off"))
 	}
 }
 

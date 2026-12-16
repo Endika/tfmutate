@@ -9,11 +9,11 @@ import (
 )
 
 func TestDetectTagPrefixesReadsFilesAndTests(t *testing.T) {
-	s := app.Service{Source: source{
+	src := source{
 		files: map[string][]byte{"main.tf": []byte("r \"a\" \"b\" {\n  tags = { \"acme:owner\" = 1 }\n}\n")},
 		tests: map[string][]byte{"t.tftest.hcl": []byte("variables {\n  tags = { \"zeta:y\" = 1 }\n}\n")},
-	}}
-	got, err := s.DetectTagPrefixes("mod")
+	}
+	got, err := app.DetectTagPrefixes(src, "mod")
 	if err != nil || !slices.Equal(got, []string{"acme:", "zeta:"}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
@@ -25,7 +25,7 @@ func TestDetectTagPrefixesReturnsReadErrors(t *testing.T) {
 		"files": {filesErr: boom},
 		"tests": {testsErr: boom},
 	} {
-		if _, err := (app.Service{Source: src}).DetectTagPrefixes("mod"); !errors.Is(err, boom) {
+		if _, err := app.DetectTagPrefixes(src, "mod"); !errors.Is(err, boom) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

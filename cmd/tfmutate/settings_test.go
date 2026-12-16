@@ -14,7 +14,7 @@ func TestSettingsPrecedence(t *testing.T) {
 	prefixes := []string{"p:"}
 	enabled := true
 	fc := tfconfig.Config{
-		Groups: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: "2m",
+		Groups: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: 2 * time.Minute, TimeoutSet: true,
 		OperatorOverrides: map[string]operators.Override{"flip_bool": {Enabled: &enabled}},
 		Dir:               "/base",
 	}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -19,8 +18,8 @@ import (
 // entry. Use it through a pointer: it remembers that it already warned.
 type DirCache struct {
 	Dir string
-	// Warn receives one line the first time an unreadable entry is met; nil is silent.
-	Warn io.Writer
+	// Warn receives the first unreadable entry met; nil is silent.
+	Warn func(error)
 
 	warnOnce sync.Once
 }
@@ -64,8 +63,7 @@ func (c *DirCache) Get(key string) (domain.Verdict, bool) {
 	if err != nil {
 		c.warnOnce.Do(func() {
 			if c.Warn != nil {
-				_, _ = fmt.Fprintf(c.Warn,
-					"tfmutate: warning: ignoring unreadable cache entry %s: %v\n", p, err)
+				c.Warn(fmt.Errorf("ignoring unreadable cache entry %s: %w", p, err))
 			}
 		})
 		return domain.Verdict{}, false

@@ -36,8 +36,11 @@ type Config struct {
 	// explicit empty list (no prefix rule).
 	TagPrefixes *[]string
 	Equivalents string // as written; relative paths are relative to Dir
-	Timeout     string // Go duration, validated by Load
-	Dir         string // directory of the file, base of relative paths
+	// Timeout is the validated "timeout"; TimeoutSet tells an explicit 0
+	// (no limit) from an absent attribute.
+	Timeout    time.Duration
+	TimeoutSet bool
+	Dir        string // directory of the file, base of relative paths
 }
 
 // EquivalentsPath returns the equivalents path resolved against the file's
@@ -47,15 +50,6 @@ func (c Config) EquivalentsPath() string {
 		return c.Equivalents
 	}
 	return filepath.Join(c.Dir, c.Equivalents)
-}
-
-// TimeoutDuration returns the parsed timeout; ok is false when it is not set.
-func (c Config) TimeoutDuration() (d time.Duration, ok bool) {
-	if c.Timeout == "" {
-		return 0, false
-	}
-	d, err := time.ParseDuration(c.Timeout)
-	return d, err == nil
 }
 
 // Find looks for FileName in module and then in each parent directory.
@@ -187,14 +181,16 @@ func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 	case "equivalents":
 		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Equivalents)
 	case "timeout":
-		if d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Timeout); !d.HasErrors() {
-			dur, perr := time.ParseDuration(cfg.Timeout)
+		var raw string
+		if d = gohcl.DecodeExpression(attr.Expr, nil, &raw); !d.HasErrors() {
+			dur, perr := time.ParseDuration(raw)
 			if perr != nil {
 				return fmt.Errorf("%s: timeout: %w", pos(attr.Expr.Range()), perr)
 			}
 			if dur < 0 {
 				return fmt.Errorf("%s: timeout must not be negative", pos(attr.Expr.Range()))
 			}
+			cfg.Timeout, cfg.TimeoutSet = dur, true
 		}
 	}
 	if d.HasErrors() {

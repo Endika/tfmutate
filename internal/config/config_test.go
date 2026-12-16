@@ -77,12 +77,12 @@ timeout      = "90s"
 	}
 	if !reflect.DeepEqual(c.Groups, []string{"core", "tags"}) ||
 		c.TagPrefixes == nil || !reflect.DeepEqual(*c.TagPrefixes, []string{"x:", "y:"}) ||
-		c.Equivalents != "eq/list.txt" || c.Timeout != "90s" ||
+		c.Equivalents != "eq/list.txt" || c.Timeout != 90*time.Second ||
 		c.Dir != dir {
 		t.Fatalf("%+v", c)
 	}
-	if d, ok := c.TimeoutDuration(); !ok || d != 90*time.Second {
-		t.Errorf("timeout %v %v", d, ok)
+	if !c.TimeoutSet {
+		t.Error("timeout not marked as set")
 	}
 	if got, want := c.EquivalentsPath(), filepath.Join(dir, "eq", "list.txt"); got != want {
 		t.Errorf("equivalents %q, want %q", got, want)
@@ -99,7 +99,7 @@ func TestLoadTagPrefixesAbsentVersusEmpty(t *testing.T) {
 	if err != nil || empty.TagPrefixes == nil || len(*empty.TagPrefixes) != 0 {
 		t.Fatalf("empty: %+v %v", empty, err)
 	}
-	if _, ok := absent.TimeoutDuration(); ok || absent.EquivalentsPath() != "" {
+	if absent.TimeoutSet || absent.EquivalentsPath() != "" {
 		t.Error("unset fields must report not set")
 	}
 }
@@ -165,8 +165,8 @@ func TestLoadReportsTheFirstErrorInSourceOrder(t *testing.T) {
 
 func TestLoadZeroTimeoutMeansNoLimit(t *testing.T) {
 	c, err := Load(write(t, t.TempDir(), FileName, "timeout = \"0s\"\n"))
-	if d, ok := c.TimeoutDuration(); err != nil || !ok || d != 0 {
-		t.Fatalf("%v %v %v", d, ok, err)
+	if err != nil || !c.TimeoutSet || c.Timeout != 0 {
+		t.Fatalf("%v %v %v", c.Timeout, c.TimeoutSet, err)
 	}
 }
 
