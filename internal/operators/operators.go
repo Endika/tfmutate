@@ -160,12 +160,23 @@ type siteKey struct {
 	line              int
 }
 
+// pipes matches a run of "|". Only "||" survives in a description (the
+// operator itself); any other run becomes "/", so that the equivalents file
+// can always tell where a description ends.
+var pipes = regexp.MustCompile(`\|+`)
+
 // uniqueDescription makes the description of m declarable in the equivalents
-// file: one line, without the " | " that separates its fields, and different
+// file: one line, with no "|" other than "||", and different
 // from the descriptions already given on the same line (the second and later
 // ones get " #2", " #3"). Descriptions that are already fine do not change.
 func uniqueDescription(m domain.Mutant, named map[siteKey]int) domain.Mutant {
-	desc := strings.ReplaceAll(strings.Join(strings.Fields(m.Description), " "), " | ", " / ")
+	desc := pipes.ReplaceAllStringFunc(strings.Join(strings.Fields(m.Description), " "),
+		func(run string) string {
+			if run == "||" {
+				return run
+			}
+			return "/"
+		})
 	key := siteKey{m.File, desc, m.Line}
 	named[key]++
 	if n := named[key]; n > 1 {

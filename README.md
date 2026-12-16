@@ -76,11 +76,12 @@ List them in a file, one per line, with the reason after `  # `:
 basic | main.tf | > -> >= | condition     = length(var.name) > 0  # length is never negative
 ```
 
-Write the fields separated by ` | ` (with spaces): that is the recommended
-format, and the only one that can declare a mutant whose description holds a
-`|`, such as `|| -> &&` or `&& -> ||`. Entries without spaces around the first
-`|` (`basic|main.tf|> -> >=|condition = ...`) are cut at each of the first
-three `|`, as in earlier versions. Two mutants on the same line with the same
+Write the fields separated by ` | ` (with spaces); it is the recommended
+format. Entries without spaces around the first `|`
+(`basic|main.tf|> -> >=|condition = ...`) are cut at each of the first three
+`|`, as in earlier versions, and cannot declare `||` mutants such as
+`|| -> &&`. A mutant description never holds a `|` other than `||` (a single
+`|` of the code is shown as `/`). Two mutants on the same line with the same
 description are told apart by a suffix: `&& -> || #2`.
 
 Pass it with `--equivalents FILE`. Declared equivalents are counted but not
