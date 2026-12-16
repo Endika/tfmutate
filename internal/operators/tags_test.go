@@ -122,7 +122,7 @@ func TestTagRemovalReportsParseErrors(t *testing.T) {
 }
 
 func TestTagsGroupUsesPrefixes(t *testing.T) {
-	ops := operators.ForGroups([]operators.Group{operators.GroupTags}, operators.Options{TagPrefixes: []string{"acme:"}})
+	ops := forGroups([]operators.Group{operators.GroupTags}, operators.Options{TagPrefixes: []string{"acme:"}})
 	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte("a = [\"acme:a\", \"b\"]\n")}, ops)
 	if err != nil || len(ms) != 1 || ms[0].MutatedText != "a = [\"b\"]\n" {
 		t.Fatalf("got %v, %v", ms, err)

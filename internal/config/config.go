@@ -235,7 +235,7 @@ func foldDeprecatedAlias(cfg *Config, alias []string) {
 }
 
 // literalOnly rejects every expression that is not a plain literal: a string,
-// number, bool or null, or a list or object made of them. References, function
+// number or bool (null is rejected), or a list or object made of them. References, function
 // calls, for expressions and interpolations are refused, so the file cannot
 // make the parser do work (or take memory) beyond its own size.
 func literalOnly(e hclsyntax.Expression) error {

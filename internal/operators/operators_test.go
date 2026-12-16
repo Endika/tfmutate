@@ -307,16 +307,16 @@ func TestParseGroups(t *testing.T) {
 	}
 }
 
-func TestForGroupsFixedOrderAndCoreIdentity(t *testing.T) {
+func TestResolveFixedOrderAndCoreIdentity(t *testing.T) {
 	core := coreOps()
 	if len(core) == 0 {
 		t.Fatal("core has no operators")
 	}
-	got := operators.ForGroups([]operators.Group{operators.GroupContract, operators.GroupCore}, operators.Options{})
+	got := forGroups([]operators.Group{operators.GroupContract, operators.GroupCore}, operators.Options{})
 	if len(got) != len(core)+4 || !reflect.DeepEqual(got[:len(core)], core) {
 		t.Error("core must come first, followed by the four contract operators")
 	}
-	if got := operators.ForGroups(nil, operators.Options{}); len(got) != 0 {
+	if got := forGroups(nil, operators.Options{}); len(got) != 0 {
 		t.Errorf("no groups: got %d operators", len(got))
 	}
 }

@@ -3,8 +3,6 @@ package operators
 import (
 	"fmt"
 	"strings"
-
-	"github.com/Endika/tfmutate/internal/domain"
 )
 
 // Group names a set of mutation operators that are enabled together.
@@ -75,12 +73,4 @@ type Options struct {
 	// TagPrefixes are the tag namespaces (such as "acme:") whose elements the
 	// tags group removes wherever they appear.
 	TagPrefixes []string
-}
-
-// ForGroups returns the default operators of the groups, always in catalog
-// order (core, security, tags, contract, logic) regardless of the argument's order.
-func ForGroups(groups []Group, opts Options) []domain.Operator {
-	// Resolve fails only on overrides, and there are none here.
-	ops, _ := Resolve(groups, nil, opts)
-	return ops
 }

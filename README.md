@@ -59,7 +59,7 @@ Operators come in groups. Pick groups with `--operators` (default `core`;
 
 | Group | Mutations |
 |-------|-----------|
-| `core` (default) | `validation` and `precondition` blocks removed; comparison, logical, `contains`, `startswith`/`endswith` and `anytrue`/`alltrue` operators changed; numbers compared against shifted by one; elements dropped from `contains([...], x)`; regex bounds, anchors and `+` loosened |
+| `core` (default) | `validation` and `precondition` blocks removed; comparison, logical, `contains`, `startswith`/`endswith` and `anytrue`/`alltrue` operators changed; numbers in comparisons shifted by one; elements dropped from `contains([...], x)`; regex bounds, anchors and `+` loosened |
 | `security` | security-related booleans flipped, KMS keys removed, `sse_algorithm` swapped; opt-in: more booleans, AWS policy and protocol values, CIDR blocks opened |
 | `tags` | tag-map entries and prefixed tag keys removed |
 | `contract` | `postcondition`, `check` and `assert` blocks removed; `nullable` flipped; opt-in: variable defaults flipped, `optional()` defaults removed, types loosened |
@@ -81,7 +81,7 @@ this catalog for the current configuration.
 | `compare_swap` | core | D | `==` and `!=` swapped; `<=` to `>`, `>=` to `<`, `>` to `>=`, `<` to `<=` | |
 | `boolean_swap` | core | D | `&&` and `\|\|` swapped | |
 | `quantifier_swap` | core | D | `alltrue` and `anytrue` swapped | |
-| `negate_call` | core | D | `fn(` to `!fn(` | `functions` (`contains`, `can`, `startswith`, `endswith`) |
+| `negate_call` | core | D | `fn(` to `!fn(` for `contains`, `can`, `startswith`, `endswith` | `functions` (`contains`, `can`, `startswith`, `endswith`) |
 | `remove_negation` | core | D | removes the `!` of `!fn(`, `!var.x`, `!local.x` and `!(` | |
 | `regex_bound_shift` | core | D | regex `{n,m}` bounds changed by one | |
 | `number_shift` | core | D | the number a comparison uses, plus and minus one (never below 0) | |
@@ -155,6 +155,10 @@ format. Entries without spaces around the first `|`
 `|` of the code is shown as `/`). Two mutants on the same line with the same
 description are told apart by a suffix: `&& -> || #2`.
 
+If you upgrade from an earlier version: repeated mutants on one line are now
+numbered (`&& -> || #2`), so an entry that used to cover all of them covers
+only the first; add entries for the others.
+
 Pass it with `--equivalents FILE`. Declared equivalents are counted but not
 listed as survivors.
 
@@ -216,12 +220,12 @@ operator "negate_call" {
   functions = ["contains"]
 }
 
-# Extend a list.
+# Extend a list (runs when the security group is selected).
 operator "flip_bool" {
   attributes_extra = ["my_flag"]
 }
 
-# Swaps are { attribute, from, to } objects.
+# Swaps are { attribute, from, to } objects (runs when the security group is selected).
 operator "value_swap" {
   swaps_extra = [
     { attribute = "sse_algorithm", from = "aws:kms", to = "aws:kms:dsse" },
