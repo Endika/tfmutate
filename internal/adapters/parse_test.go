@@ -95,7 +95,7 @@ func TestParseEquivalentsKeepsPipesInSourceLine(t *testing.T) {
 }
 
 func TestParseEquivalentsRejectsMalformed(t *testing.T) {
-	for _, entry := range []string{"mod | main.tf\n", "mod | main.tf | mutant\n"} {
+	for _, entry := range []string{"mod | main.tf\n", "mod | main.tf | mutant\n", "mod|main.tf|mutant|line\n"} {
 		if _, err := ParseEquivalents(entry); err == nil {
 			t.Fatalf("%q: expected an error", entry)
 		}
@@ -179,11 +179,8 @@ func TestParseEquivalentsKeepsPipesInTheMutant(t *testing.T) {
 	}
 }
 
-func TestParseEquivalentsReadsCompactEntriesAsBefore(t *testing.T) {
+func TestParseEquivalentsCutsAtSpacedPipes(t *testing.T) {
 	cases := []struct{ entry, desc, source string }{
-		{`e2|main.tf|remove validation|condition = can(regex("^(a | b)+$", var.c))`,
-			"remove validation", `condition = can(regex("^(a | b)+$", var.c))`},
-		{`m | main.tf | == -> !=| x = "a | b"`, "== -> !=", `x = "a | b"`},
 		{`m | main.tf | == -> != | x = "a | b"  # why`, "== -> !=", `x = "a | b"`},
 		{`m | main.tf | && -> || | a && b`, "&& -> ||", "a && b"},
 		{`m | main.tf | && -> || #2 | a && b && c  # why`, "&& -> || #2", "a && b && c"},

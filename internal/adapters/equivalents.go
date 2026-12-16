@@ -10,7 +10,8 @@ import (
 )
 
 // ParseEquivalents parses "module | file | mutant | source line  # reason"
-// entries. Blank lines and full-line comments are ignored; the trailing
+// entries, cut at the first three " | ": a mutant description never holds one.
+// Blank lines and full-line comments are ignored; the trailing
 // "# reason" is documentation and not part of the key.
 func ParseEquivalents(text string) (domain.Equivalents, error) {
 	entries := domain.Equivalents{}
@@ -19,8 +20,8 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 		if strings.TrimSpace(raw) == "" || strings.HasPrefix(strings.TrimSpace(raw), "#") {
 			continue
 		}
-		fields, ok := splitEquivalent(raw)
-		if !ok {
+		fields := strings.SplitN(raw, " | ", 4)
+		if len(fields) != 4 {
 			return nil, fmt.Errorf("malformed equivalents entry: %q", raw)
 		}
 		for i := range fields {
@@ -35,28 +36,6 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 		}] = struct{}{}
 	}
 	return entries, nil
-}
-
-// splitEquivalent splits an entry into module, file, mutant and source line.
-//
-// A compact entry (no blank before the first "|") is cut at the first three
-// "|", as always. A spaced entry ("module | file | mutant | line") is cut the
-// same way unless that cut tears the mutant apart, which shows as a source
-// line that starts with "|": the mutant holds a "|" (as in "|| -> &&" or
-// "&& -> ||") and then ends at the first " | " that follows the file.
-func splitEquivalent(raw string) ([]string, bool) {
-	fields := strings.SplitN(raw, "|", 4)
-	if len(fields) != 4 {
-		return nil, false
-	}
-	spaced := strings.HasSuffix(fields[0], " ")
-	if spaced && strings.HasPrefix(strings.TrimSpace(fields[3]), "|") {
-		head := strings.SplitN(raw, "|", 3)
-		if mutant, source, ok := strings.Cut(strings.TrimSpace(head[2]), " | "); ok {
-			return []string{head[0], head[1], mutant, source}, true
-		}
-	}
-	return fields, true
 }
 
 // EquivalentsFile loads declared equivalents from a file; a missing file is empty.
