@@ -89,8 +89,9 @@ func attributeLineRange(src []byte, a *hclsyntax.Attribute) (start, end int) {
 	return start, end
 }
 
-// ValueSwap replaces the string literal From of the attribute Attr with To.
-type ValueSwap struct{ Attr, From, To, Label string }
+// ValueSwap replaces, for each swap in order, the string literal From of the
+// attribute Attr with To. The description reads "Attr From -> To".
+type ValueSwap struct{ Swaps []Swap }
 
 // Mutate implements domain.Operator.
 func (o ValueSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
@@ -99,16 +100,18 @@ func (o ValueSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 		return nil, err
 	}
 	var out []domain.Mutant
-	for _, a := range attrs {
-		if a.Name != o.Attr {
-			continue
+	for _, sw := range o.Swaps {
+		for _, a := range attrs {
+			if a.Name != sw.Attr {
+				continue
+			}
+			if v, ok := stringLiteral(a.Expr); !ok || v != sw.From {
+				continue
+			}
+			r := a.Expr.Range()
+			mutated := splice(src, r.Start.Byte, r.End.Byte, `"`+sw.To+`"`)
+			out = append(out, attrMutant(file, src, a, sw.Attr+" "+sw.From+" -> "+sw.To, mutated))
 		}
-		if v, ok := stringLiteral(a.Expr); !ok || v != o.From {
-			continue
-		}
-		r := a.Expr.Range()
-		mutated := splice(src, r.Start.Byte, r.End.Byte, `"`+o.To+`"`)
-		out = append(out, attrMutant(file, src, a, o.Label, mutated))
 	}
 	return out, nil
 }
@@ -119,28 +122,5 @@ func attrMutant(file string, src []byte, a *hclsyntax.Attribute,
 	return domain.Mutant{
 		File: file, Line: line, Description: desc,
 		SourceLine: sourceLine(src, line), MutatedText: mutated,
-	}
-}
-
-// securityOperators returns the security group; extra attributes are appended
-// to the default flip list without duplicates.
-func securityOperators(extra []string) []domain.Operator {
-	flip := slices.Clone(securityFlipAttrs)
-	for _, e := range extra {
-		if !slices.Contains(flip, e) {
-			flip = append(flip, e)
-		}
-	}
-	return []domain.Operator{
-		SecurityFlip{Attrs: flip},
-		AttributeRemoval{Attrs: securityKMSAttrs},
-		ValueSwap{
-			Attr: "sse_algorithm", From: "aws:kms", To: "AES256",
-			Label: "sse_algorithm aws:kms -> AES256",
-		},
-		ValueSwap{
-			Attr: "sse_algorithm", From: "aws:kms:dsse", To: "AES256",
-			Label: "sse_algorithm aws:kms:dsse -> AES256",
-		},
 	}
 }
