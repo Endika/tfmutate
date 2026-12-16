@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -13,7 +12,8 @@ func defaultTimeout() time.Duration { return 10 * time.Minute }
 
 // config is the parsed command line.
 type config struct {
-	Module         string
+	Modules        []string
+	Recursive      bool
 	Since          string   // "" means no scope (also what `--since ""` gives)
 	Files          []string // module-relative .tf names; nil means every file
 	Jobs           int
@@ -34,7 +34,7 @@ type config struct {
 }
 
 func usageText() string {
-	return `usage: tfmutate [flags] module
+	return `usage: tfmutate [flags] module [module...]
 
 Mutation testing for Terraform modules: applies small changes (mutants) to the
 .tf files and checks that ` + "`terraform test`" + ` detects every one. Operators come in
@@ -56,16 +56,26 @@ A mutant that makes the module fail ` + "`terraform validate`" + ` is reported a
 (header: ", N invalid"): it counts as neither killed nor survivor. This needs
 the module to validate standalone; otherwise detection is off, with a warning.
 
-  module              module directory (must contain tests/; flags may come before or after)
+  module              module directory (must contain tests/; flags may come before or after).
+                      Several modules run one after the other, each with its own
+                      .tfmutate.hcl; the same directory given twice runs once. With more than one
+                      module the header names each by its path relative to the working directory
+                      and --files and --list-operators are rejected
 
 output:
   stdout carries one header line (module, killed/total and the declared equivalent
   count, then the non-zero counts of invalid, timed out and cached mutants) and one detail line per
   SURVIVED, INVALID and TIMEOUT mutant, in that order. The lines of each kind are
   sorted by file and then line.
+  Several modules print their reports in order, one blank line apart. Exit status: 2 if any
+  module failed to run, else 1 if any has survivors, else 0; --report covers the modules
+  that completed.
   Unless -q is given, stderr names the .tfmutate.hcl in use (once per process).
 
 flags:
+  -r, --recursive     each argument is a root: every directory under it (itself included) with
+                      a tests/ holding a *.tftest.hcl is a module; hidden directories are
+                      skipped; no module found is an error
   --since REF         only mutate .tf lines changed since this git ref (empty means all lines)
   --files LIST        only mutate these files: comma-separated names relative to the module
                       (e.g. main.tf,variables.tf); applied after --since
@@ -88,7 +98,8 @@ flags:
                       the text report). Formats: json, junit, gitlab (Code Quality), sarif,
                       github (workflow annotations), markdown (job or MR summary). File
                       paths in reports are relative to the working directory
-  --list              print the mutants as JSON lines and exit; runs no terraform
+  --list              print the mutants as JSON lines and exit; runs no terraform. Each line
+                      carries "module", the module path relative to the working directory
   --list-operators    print the operator catalog and exit; runs no terraform. One line per
                       operator: name, group, D (on by default in its group) or O (opt-in),
                       and active or inactive under the current groups and operator blocks
@@ -143,6 +154,8 @@ func parseArgs(argv []string) (config, error) {
 	fs.BoolVar(&cfg.List, "list", false, "")
 	fs.BoolVar(&cfg.ListOperators, "list-operators", false, "")
 	fs.BoolVar(&cfg.Version, "version", false, "")
+	fs.BoolVar(&cfg.Recursive, "r", false, "")
+	fs.BoolVar(&cfg.Recursive, "recursive", false, "")
 	fs.StringVar(&cfg.Equivalents, "equivalents", cfg.Equivalents, "")
 	fs.StringVar(&cfg.OperatorsSpec, "operators", "", "")
 	fs.StringVar(&cfg.CacheDir, "cache", "", "")
@@ -169,8 +182,6 @@ func parseArgs(argv []string) (config, error) {
 	switch {
 	case len(positional) == 0:
 		return config{}, errors.New("the following arguments are required: module")
-	case len(positional) > 1:
-		return config{}, fmt.Errorf("unrecognized arguments: %v", positional[1:])
 	case cfg.NoCache && cfg.CacheDir != "":
 		return config{}, errors.New("--cache and --no-cache are mutually exclusive")
 	case cfg.Timeout < 0:
@@ -184,7 +195,7 @@ func parseArgs(argv []string) (config, error) {
 			cfg.Files = append(cfg.Files, name)
 		}
 	}
-	cfg.Module = positional[0]
+	cfg.Modules = positional
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "timeout":

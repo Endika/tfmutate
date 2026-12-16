@@ -123,25 +123,25 @@ func TestParseArgs(t *testing.T) {
 		want config
 	}{
 		{"flags first", []string{"-j", "4", "--matrix", "mod"},
-			config{Module: "mod", Jobs: 4, Matrix: true, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 4, Matrix: true, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"module first", []string{"mod", "--since", "origin/main", "--timeout", "30s"},
-			config{Module: "mod", Jobs: 1, Since: "origin/main", Equivalents: eq, Timeout: 30 * time.Second, TimeoutSet: true}},
+			config{Modules: []string{"mod"}, Jobs: 1, Since: "origin/main", Equivalents: eq, Timeout: 30 * time.Second, TimeoutSet: true}},
 		{"module between", []string{"-q", "mod", "--jobs=2", "--list", "--equivalents", "x.txt"},
-			config{Module: "mod", Jobs: 2, Quiet: true, List: true, Equivalents: "x.txt", EquivalentsSet: true, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 2, Quiet: true, List: true, Equivalents: "x.txt", EquivalentsSet: true, Timeout: 10 * time.Minute}},
 		{"empty equivalents is explicit", []string{"--equivalents", "", "mod"},
-			config{Module: "mod", Jobs: 1, EquivalentsSet: true, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, EquivalentsSet: true, Timeout: 10 * time.Minute}},
 		{"zero timeout means none", []string{"--timeout", "0", "mod"},
-			config{Module: "mod", Jobs: 1, Equivalents: eq, TimeoutSet: true}},
+			config{Modules: []string{"mod"}, Jobs: 1, Equivalents: eq, TimeoutSet: true}},
 		{"files trimmed", []string{"--files", "a.tf, b.tf", "mod"},
-			config{Module: "mod", Jobs: 1, Files: []string{"a.tf", "b.tf"}, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, Files: []string{"a.tf", "b.tf"}, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"cache dir", []string{"--cache", "/c", "mod"},
-			config{Module: "mod", Jobs: 1, CacheDir: "/c", Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, CacheDir: "/c", Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"operators", []string{"--operators", "security", "mod"},
-			config{Module: "mod", Jobs: 1, OperatorsSpec: "security", OperatorsSet: true, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, OperatorsSpec: "security", OperatorsSet: true, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"no cache", []string{"--no-cache", "mod"},
-			config{Module: "mod", Jobs: 1, NoCache: true, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, NoCache: true, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"empty since is absent", []string{"--since", "", "mod"},
-			config{Module: "mod", Jobs: 1, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, Equivalents: eq, Timeout: 10 * time.Minute}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,7 +160,6 @@ func TestParseArgsErrors(t *testing.T) {
 	for _, argv := range [][]string{
 		{"--jobs", "x", "mod"},
 		{},
-		{"a", "b"},
 		{"--timeout", "soon", "mod"},
 		{"--timeout", "-1s", "mod"},
 		{"--nope", "mod"},
@@ -181,7 +180,7 @@ func TestParseArgsErrors(t *testing.T) {
 func TestListMutantsJSONL(t *testing.T) {
 	ms := []domain.Mutant{{File: "a.tf", Line: 3, Description: "a < b & \"c\" -> é", SourceLine: "x <y>", MutatedText: "abc"}}
 	var sb strings.Builder
-	if err := writeMutants(&sb, ms); err != nil {
+	if err := writeMutants(&sb, "", ms); err != nil {
 		t.Fatal(err)
 	}
 	want := `{"file":"a.tf","line":3,"description":"a < b & \"c\" -> é","source_line":"x <y>","mutated_sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}` + "\n"
@@ -221,7 +220,7 @@ func TestListMutantsEveryLine(t *testing.T) {
 		{File: "b.tf", Line: 22, Description: "d2", SourceLine: "s2", MutatedText: ""},
 	}
 	var sb strings.Builder
-	if err := writeMutants(&sb, ms); err != nil {
+	if err := writeMutants(&sb, "", ms); err != nil {
 		t.Fatal(err)
 	}
 	want := `{"file":"a.tf","line":1,"description":"d1","source_line":"s1","mutated_sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}` + "\n" +

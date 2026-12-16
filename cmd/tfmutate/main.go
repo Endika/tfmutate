@@ -52,18 +52,174 @@ func out(w io.Writer, s string)                 { _, _ = fmt.Fprint(w, s) }
 // .tfmutate.hcl: everything a run needs before any work starts.
 type invocation struct {
 	settings
-	module      string
+	target
 	groups      []operators.Group
 	prefixes    []string
 	equivalents string
 	timeout     time.Duration
 }
 
+// target is one module to run: dir is absolute, arg is how the user named it.
+type target struct{ arg, dir string }
+
 func run(argv []string, stdout, stderr io.Writer) int {
-	inv, code, done := resolveInvocation(argv, stdout, stderr)
-	if done {
-		return code
+	cfg, err := parseArgs(argv)
+	if errors.Is(err, flag.ErrHelp) {
+		out(stdout, usageText())
+		return 0
 	}
+	if err != nil {
+		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
+		return 2
+	}
+	if cfg.Version {
+		outln(stdout, "tfmutate "+version)
+		return 0
+	}
+	targets, err := expandTargets(cfg)
+	if err != nil {
+		outf(stderr, "tfmutate: %v\n", err)
+		return 2
+	}
+	if err := checkSingleModuleFlags(cfg, len(targets)); err != nil {
+		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
+		return 2
+	}
+	if cfg.ListOperators {
+		return listOperators(cfg, targets[0], stdout, stderr)
+	}
+	return runModules(cfg, targets, stdout, stderr)
+}
+
+// expandTargets turns the arguments into the modules to run: each directory
+// once, in order of first appearance. With --recursive an argument is a root
+// searched for modules.
+func expandTargets(cfg config) ([]target, error) {
+	var targets []target
+	seen := map[string]bool{}
+	add := func(arg, dir string) {
+		if !seen[dir] {
+			seen[dir] = true
+			targets = append(targets, target{arg, dir})
+		}
+	}
+	for _, arg := range cfg.Modules {
+		dir, err := filepath.Abs(arg)
+		if err != nil {
+			return nil, err
+		}
+		if !cfg.Recursive {
+			add(arg, dir)
+			continue
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("%s: not a directory", arg)
+		}
+		found, err := adapters.FindModules(dir)
+		if err != nil {
+			return nil, err
+		}
+		if len(found) == 0 {
+			return nil, fmt.Errorf("%s: no module with tests/*.tftest.hcl found", arg)
+		}
+		for _, m := range found {
+			add(m, m)
+		}
+	}
+	return targets, nil
+}
+
+// checkSingleModuleFlags rejects the flags that only make sense for one module.
+func checkSingleModuleFlags(cfg config, modules int) error {
+	switch {
+	case modules > 1 && cfg.Files != nil:
+		return errors.New("--files names files of one module: it cannot be used with several modules")
+	case modules > 1 && cfg.ListOperators:
+		return errors.New("--list-operators needs exactly one module")
+	}
+	return nil
+}
+
+// loadModule checks the module directory and loads its settings and groups.
+// The config file in use is announced once, however many modules share it.
+func loadModule(cfg config, t target, announced map[string]bool, stderr io.Writer) (
+	settings, []operators.Group, error) {
+	if info, err := os.Stat(t.dir); err != nil || !info.IsDir() {
+		return settings{}, nil, fmt.Errorf("%s: not a directory", t.arg)
+	}
+	set, err := loadSettings(cfg, t.dir)
+	if err != nil {
+		return settings{}, nil, err
+	}
+	if set.filePath != "" && !cfg.Quiet && !announced[set.filePath] {
+		announced[set.filePath] = true
+		outf(stderr, "tfmutate: using config %s\n", set.filePath)
+	}
+	groups, err := set.groups()
+	return set, groups, err
+}
+
+func listOperators(cfg config, t target, stdout, stderr io.Writer) int {
+	set, groups, err := loadModule(cfg, t, map[string]bool{}, stderr)
+	if err != nil {
+		outf(stderr, "tfmutate: %v\n", err)
+		return 2
+	}
+	writeOperatorList(stdout, groups, set.file.OperatorOverrides)
+	return 0
+}
+
+// resolveInvocation resolves one module against its .tfmutate.hcl.
+func resolveInvocation(cfg config, t target, announced map[string]bool, stderr io.Writer) (
+	invocation, error) {
+	set, groups, err := loadModule(cfg, t, announced, stderr)
+	if err != nil {
+		return invocation{}, err
+	}
+	prefixes, auto, err := resolveTagPrefixes(set, t.dir, groups)
+	if err != nil {
+		return invocation{}, err
+	}
+	if auto && len(prefixes) > 0 && !cfg.Quiet {
+		outf(stderr, "tfmutate: tag prefixes: %s (auto)\n", strings.Join(prefixes, ", "))
+	}
+	equivalents, err := resolveEquivalents(set.equivalentsPath())
+	if err != nil {
+		return invocation{}, err
+	}
+	if !cfg.List {
+		if info, err := os.Stat(filepath.Join(t.dir, "tests")); err != nil || !info.IsDir() {
+			return invocation{}, fmt.Errorf("%s: no tests/ directory", filepath.Base(t.dir))
+		}
+	}
+	return invocation{set, t, groups, prefixes, equivalents, set.timeout()}, nil
+}
+
+// session is the state shared by the modules of one invocation.
+type session struct {
+	cfg            config
+	multi          bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	received       *atomic.Int32
+	scratch        string
+	sink           *stderrSink
+	stdout, stderr io.Writer
+	announced      map[string]bool
+	completed      []report.Module
+	printed        bool
+	survived       bool
+}
+
+// interrupted is the error of a module cut short by a signal.
+type interrupted struct{ signal int }
+
+func (e interrupted) Error() string { return "interrupted" }
+
+// runModules runs every target in order. A module that fails does not stop
+// the others; a signal does. The exit status is 128+signal when interrupted,
+// else 2 if any module or report failed, 1 if any mutant survived, else 0.
+func runModules(cfg config, targets []target, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	received, stopSignals := cancelOnSignal(ctx, cancel)
@@ -76,87 +232,84 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 
-	sink := &stderrSink{w: stderr}
-	service, err := newService(inv, scratch, sink.warn)
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return 2
+	s := &session{
+		cfg: cfg, multi: len(targets) > 1, ctx: ctx, cancel: cancel, received: received,
+		scratch: scratch, sink: &stderrSink{w: stderr}, stdout: stdout, stderr: stderr,
+		announced: map[string]bool{},
 	}
-	opts := app.Options{
-		Since: inv.flags.Since, Files: inv.flags.Files, Jobs: inv.flags.Jobs, OnWarning: sink.warn,
-	}
-	if inv.flags.List {
-		return listMutants(service, inv.module, opts, stdout, stderr)
-	}
-	if !inv.flags.Quiet {
-		opts.OnProgress = sink.progress(cancel)
-	}
-	return runMutation(ctx, service, inv, opts, received, stdout, stderr)
-}
-
-// resolveInvocation parses the command line and resolves the module settings.
-// When done is true the run is over and code is its exit status.
-func resolveInvocation(argv []string, stdout, stderr io.Writer) (
-	inv invocation, code int, done bool) {
-	cfg, err := parseArgs(argv)
-	if errors.Is(err, flag.ErrHelp) {
-		out(stdout, usageText())
-		return inv, 0, true
-	}
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
-		return inv, 2, true
-	}
-	if cfg.Version {
-		outln(stdout, "tfmutate "+version)
-		return inv, 0, true
-	}
-	module, err := filepath.Abs(cfg.Module)
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return inv, 2, true
-	}
-	if info, err := os.Stat(module); err != nil || !info.IsDir() {
-		outf(stderr, "tfmutate: %s: not a directory\n", cfg.Module)
-		return inv, 2, true
-	}
-	set, err := loadSettings(cfg, module)
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return inv, 2, true
-	}
-	if set.filePath != "" && !cfg.Quiet {
-		outf(stderr, "tfmutate: using config %s\n", set.filePath)
-	}
-	groups, err := set.groups()
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return inv, 2, true
-	}
-	if cfg.ListOperators {
-		writeOperatorList(stdout, groups, set.file.OperatorOverrides)
-		return inv, 0, true
-	}
-	prefixes, auto, err := resolveTagPrefixes(set, module, groups)
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return inv, 2, true
-	}
-	if auto && len(prefixes) > 0 && !cfg.Quiet {
-		outf(stderr, "tfmutate: tag prefixes: %s (auto)\n", strings.Join(prefixes, ", "))
-	}
-	equivalents, err := resolveEquivalents(set.equivalentsPath())
-	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return inv, 2, true
-	}
-	if !cfg.List {
-		if info, err := os.Stat(filepath.Join(module, "tests")); err != nil || !info.IsDir() {
-			outf(stderr, "tfmutate: %s: no tests/ directory\n", filepath.Base(module))
-			return inv, 2, true
+	failed := false
+	for _, t := range targets {
+		err := s.runTarget(t)
+		var stop interrupted
+		if errors.As(err, &stop) {
+			outln(stderr, "\ntfmutate: interrupted: terraform processes terminated")
+			return 128 + stop.signal
+		}
+		if err != nil {
+			outf(stderr, "tfmutate: %v\n", err)
+			failed = true
 		}
 	}
-	return invocation{set, module, groups, prefixes, equivalents, set.timeout()}, 0, false
+	if !cfg.List && len(s.completed) > 0 {
+		ropts := report.Options{Version: version, Matrix: cfg.Matrix}
+		if err := writeReports(cfg.Reports, s.completed, ropts, stdout); err != nil {
+			outf(stderr, "tfmutate: report: %v\n", err)
+			failed = true
+		}
+	}
+	switch {
+	case failed:
+		return 2
+	case s.survived:
+		return 1
+	}
+	return 0
+}
+
+// runTarget resolves one module and lists or mutates it.
+func (s *session) runTarget(t target) error {
+	inv, err := resolveInvocation(s.cfg, t, s.announced, s.stderr)
+	if err != nil {
+		return err
+	}
+	service, err := newService(inv, s.scratch, s.sink.warn)
+	if err != nil {
+		return err
+	}
+	opts := app.Options{
+		Since: s.cfg.Since, Files: s.cfg.Files, Jobs: s.cfg.Jobs, OnWarning: s.sink.warn,
+	}
+	if s.cfg.List {
+		return listMutants(service, inv, opts, s.stdout)
+	}
+	if !s.cfg.Quiet {
+		opts.OnProgress = s.sink.progress(s.cancel)
+	}
+	return s.mutate(service, inv, opts)
+}
+
+// mutate runs the mutation test of one module and prints its text report.
+func (s *session) mutate(service app.Service, inv invocation, opts app.Options) error {
+	result, err := service.Run(s.ctx, inv.dir, opts)
+	if err != nil {
+		if sig := s.received.Load(); sig != 0 && errors.Is(err, context.Canceled) {
+			return interrupted{int(sig)}
+		}
+		return err
+	}
+	mod := reportModule(inv.arg, result)
+	name := result.Module
+	if s.multi {
+		name = mod.Dir
+	}
+	if s.printed {
+		outln(s.stdout)
+	}
+	s.printed = true
+	outln(s.stdout, renderAs(result, name, s.cfg.Matrix))
+	s.completed = append(s.completed, mod)
+	s.survived = s.survived || !result.Passed()
+	return nil
 }
 
 // cancelOnSignal cancels the run on the first SIGINT, SIGTERM or SIGHUP. The
@@ -244,45 +397,12 @@ func (s *stderrSink) progress(cancel context.CancelFunc) func(domain.Outcome, in
 }
 
 // listMutants prints the mutants that a run would evaluate.
-func listMutants(service app.Service, module string, opts app.Options,
-	stdout, stderr io.Writer) int {
-	mutants, err := service.Select(module, opts)
+func listMutants(service app.Service, inv invocation, opts app.Options, stdout io.Writer) error {
+	mutants, err := service.Select(inv.dir, opts)
 	if err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return 2
+		return err
 	}
-	if err := writeMutants(stdout, mutants); err != nil {
-		outf(stderr, "tfmutate: %v\n", err)
-		return 2
-	}
-	return 0
-}
-
-// runMutation runs the mutation test and prints the report; the exit status
-// is 0 when every mutant was killed, 1 otherwise, 2 on error and 128+signal
-// when interrupted.
-func runMutation(ctx context.Context, service app.Service, inv invocation, opts app.Options,
-	received *atomic.Int32, stdout, stderr io.Writer) int {
-	result, err := service.Run(ctx, inv.module, opts)
-	if err != nil {
-		if sig := received.Load(); sig != 0 && errors.Is(err, context.Canceled) {
-			outln(stderr, "\ntfmutate: interrupted: terraform processes terminated")
-			return 128 + int(sig)
-		}
-		outf(stderr, "tfmutate: %v\n", err)
-		return 2
-	}
-	outln(stdout, render(result, inv.flags.Matrix))
-	mods := []report.Module{reportModule(inv.flags.Module, result)}
-	ropts := report.Options{Version: version, Matrix: inv.flags.Matrix}
-	if err := writeReports(inv.flags.Reports, mods, ropts, stdout); err != nil {
-		outf(stderr, "tfmutate: report: %v\n", err)
-		return 2
-	}
-	if result.Passed() {
-		return 0
-	}
-	return 1
+	return writeMutants(stdout, reportModule(inv.arg, domain.Report{}).Dir, mutants)
 }
 
 // openCache returns the verdict cache, or nil when it is disabled or no cache

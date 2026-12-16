@@ -11,6 +11,7 @@ type jsonDoc struct {
 
 type jsonReport struct {
 	Module  string       `json:"module"`
+	Path    string       `json:"path"` // tells apart two modules with the same name
 	Scope   string       `json:"scope"`
 	Passed  bool         `json:"passed"`
 	Counts  counts       `json:"counts"`
@@ -54,7 +55,7 @@ func jsonModule(m Module, o Options) jsonReport {
 	r := m.Report
 	es := entries(r)
 	doc := jsonReport{
-		Module: r.Module, Scope: r.Scope, Passed: r.Passed(),
+		Module: r.Module, Path: m.Dir, Scope: r.Scope, Passed: r.Passed(),
 		Counts: count(es), Mutants: make([]jsonMutant, len(es)),
 	}
 	for i, e := range es {
