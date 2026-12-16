@@ -30,6 +30,7 @@ import (
 	"github.com/Endika/tfmutate/internal/app"
 	"github.com/Endika/tfmutate/internal/domain"
 	"github.com/Endika/tfmutate/internal/operators"
+	"github.com/Endika/tfmutate/internal/report"
 )
 
 // version is set at release time with -ldflags "-X main.version=...".
@@ -262,7 +263,7 @@ func listMutants(service app.Service, module string, opts app.Options,
 // when interrupted.
 func runMutation(ctx context.Context, service app.Service, inv invocation, opts app.Options,
 	received *atomic.Int32, stdout, stderr io.Writer) int {
-	report, err := service.Run(ctx, inv.module, opts)
+	result, err := service.Run(ctx, inv.module, opts)
 	if err != nil {
 		if sig := received.Load(); sig != 0 && errors.Is(err, context.Canceled) {
 			outln(stderr, "\ntfmutate: interrupted: terraform processes terminated")
@@ -271,8 +272,14 @@ func runMutation(ctx context.Context, service app.Service, inv invocation, opts 
 		outf(stderr, "tfmutate: %v\n", err)
 		return 2
 	}
-	outln(stdout, render(report, inv.flags.Matrix))
-	if report.Passed() {
+	outln(stdout, render(result, inv.flags.Matrix))
+	mods := []report.Module{reportModule(inv.flags.Module, result)}
+	ropts := report.Options{Version: version, Matrix: inv.flags.Matrix}
+	if err := writeReports(inv.flags.Reports, mods, ropts, stdout); err != nil {
+		outf(stderr, "tfmutate: report: %v\n", err)
+		return 2
+	}
+	if result.Passed() {
 		return 0
 	}
 	return 1

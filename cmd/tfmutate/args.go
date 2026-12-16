@@ -30,6 +30,7 @@ type config struct {
 	NoCache        bool
 	OperatorsSpec  string // --operators value, e.g. "core,tags" or "all"
 	OperatorsSet   bool   // --operators was given, so it beats .tfmutate.hcl
+	Reports        []reportSpec
 }
 
 func usageText() string {
@@ -81,6 +82,12 @@ flags:
                       the cache key covers the module directory and the local ./ or ../
                       module sources it calls, wherever they live
   --no-cache          do not read or write the verdict cache
+  --report FORMAT=PATH
+                      also write a machine-readable report, only when the run completes
+                      (exit 0 or 1); repeatable, one file per report, "-" is stdout (after
+                      the text report). Formats: json, junit, gitlab (Code Quality), sarif,
+                      github (workflow annotations), markdown (job or MR summary). File
+                      paths in reports are relative to the working directory
   --list              print the mutants as JSON lines and exit; runs no terraform
   --list-operators    print the operator catalog and exit; runs no terraform. One line per
                       operator: name, group, D (on by default in its group) or O (opt-in),
@@ -141,6 +148,7 @@ func parseArgs(argv []string) (config, error) {
 	fs.StringVar(&cfg.CacheDir, "cache", "", "")
 	fs.BoolVar(&cfg.NoCache, "no-cache", false, "")
 	fs.DurationVar(&cfg.Timeout, "timeout", cfg.Timeout, "")
+	fs.Var(reportFlag{&cfg.Reports}, "report", "")
 
 	var positional []string
 	rest := argv
