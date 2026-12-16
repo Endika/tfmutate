@@ -112,9 +112,6 @@ func expandTargets(cfg config) ([]target, error) {
 			add(arg, dir)
 			continue
 		}
-		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-			return nil, fmt.Errorf("%s: not a directory", arg)
-		}
 		found, err := adapters.FindModules(dir)
 		if err != nil {
 			return nil, err
@@ -250,7 +247,7 @@ func runModules(cfg config, targets []target, stdout, stderr io.Writer) int {
 			failed = true
 		}
 	}
-	if !cfg.List && len(s.completed) > 0 {
+	if len(s.completed) > 0 {
 		ropts := report.Options{Version: version, Matrix: cfg.Matrix}
 		if err := writeReports(cfg.Reports, s.completed, ropts, stdout); err != nil {
 			outf(stderr, "tfmutate: report: %v\n", err)
