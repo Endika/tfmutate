@@ -119,7 +119,7 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 	}
 	outcomes := make([]domain.Outcome, len(mutants))
 	progress := &progress{total: len(mutants), callback: opts.OnProgress}
-	keys, pending, err := s.lookup(ctx, module, mutants, opts, outcomes, progress)
+	keys, pending, err := s.lookup(ctx, module, mutants, outcomes, progress)
 	if err != nil {
 		return domain.Report{}, err
 	}
@@ -213,7 +213,7 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 // lookup fills outcomes (and reports progress) for the mutants whose verdict
 // is cached and returns the indexes of the rest, plus the cache key of every
 // mutant (nil when the cache is disabled).
-func (s Service) lookup(ctx context.Context, module string, mutants []domain.Mutant, opts Options,
+func (s Service) lookup(ctx context.Context, module string, mutants []domain.Mutant,
 	outcomes []domain.Outcome, p *progress) (keys []string, pending []int, err error) {
 	if s.VerdictCache == nil {
 		pending = make([]int, len(mutants))
