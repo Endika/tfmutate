@@ -2,9 +2,9 @@ package operators
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2/hclsyntax"
@@ -170,7 +170,7 @@ func (s Spec) ListNames() []string {
 // that each is given in the form its kind takes.
 func (s Spec) Validate(o Override) error {
 	checkLists := func(m map[string][]string) error {
-		for _, name := range sortedKeys(m) {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
 			l, ok := s.List(name)
 			if !ok {
 				return s.noList(name)
@@ -235,15 +235,6 @@ func UnknownOperatorError(name string) error {
 	return fmt.Errorf("unknown operator %q (valid: %s)", name, strings.Join(names, ", "))
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // settings resolves the lists of the operator: the default, replaced by the
 // override's list when present, plus its extras, without duplicates.
 func (s Spec) settings(o Override, opts Options) Settings {
@@ -284,7 +275,7 @@ func (s Spec) Active(groups []Group, o Override) bool {
 func Resolve(
 	groups []Group, overrides map[string]Override, opts Options,
 ) ([]domain.Operator, error) {
-	for _, name := range sortedKeys(overrides) {
+	for _, name := range slices.Sorted(maps.Keys(overrides)) {
 		if err := ValidateOverride(name, overrides[name]); err != nil {
 			return nil, err
 		}

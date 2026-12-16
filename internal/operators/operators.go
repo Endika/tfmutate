@@ -3,8 +3,9 @@ package operators
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -192,11 +193,7 @@ func uniqueDescription(m domain.Mutant, named map[siteKey]int) domain.Mutant {
 // A mutant with the same file and mutated text as an earlier one (two groups
 // producing the same change) is dropped: only the first is kept.
 func GenerateMutants(files map[string][]byte, ops []domain.Operator) ([]domain.Mutant, error) {
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(files))
 	var out []domain.Mutant
 	seen := map[[2]string]bool{}
 	named := map[siteKey]int{}
