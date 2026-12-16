@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/Endika/tfmutate/compare/v1.1.2...v1.2.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** write json, junit, gitlab, sarif, github and markdown reports with --report ([d499278](https://github.com/Endika/tfmutate/commit/d4992786952eec8f66560bd5f9ab19a404f28620))
+
 ## [1.1.2](https://github.com/Endika/tfmutate/compare/v1.1.1...v1.1.2) (2026-12-16)
 
 
