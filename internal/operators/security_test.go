@@ -148,22 +148,50 @@ func TestValueSwapObjectKeys(t *testing.T) {
 	})
 }
 
+func TestValueSwapSkipsVariablesAndTags(t *testing.T) {
+	swap := operators.ValueSwap{Swaps: []operators.Swap{
+		{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"},
+		{Attr: "status", From: "Enabled", To: "Disabled"},
+	}}
+	src := "variable \"v\" {\n  default = { sse_algorithm = \"aws:kms\" }\n  validation {\n    condition = true\n  }\n}\n" +
+		"resource \"r\" \"x\" {\n  tags     = { status = \"Enabled\" }\n  tags_all = { status = \"Enabled\" }\n}\n" +
+		"module \"m\" {\n  rules = { status = \"Enabled\" }\n  sse_algorithm = \"aws:kms\"\n}\n"
+	ms := mutate(t, swap, src)
+	assertParse(t, ms)
+	if got := descriptions(ms); !eq(got, []string{"sse_algorithm aws:kms -> AES256", "status Enabled -> Disabled"}) {
+		t.Fatalf("got %q", got)
+	}
+	if ms[0].Line != 13 || ms[1].Line != 12 {
+		t.Errorf("lines %d, %d", ms[0].Line, ms[1].Line)
+	}
+}
+
 func TestOpenCIDR(t *testing.T) {
 	op := operators.OpenCIDR{Attrs: []string{"cidr_blocks", "ipv6_cidr_blocks"}}
+	op2 := operators.OpenCIDR{Attrs: []string{"cidr_blocks", "ipv6_cidr_blocks", "public_access_cidrs"}}
 	t.Run("tuple elements and string values", func(t *testing.T) {
-		src := "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n"
+		src := "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.0/24\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n"
 		check(t, op, src, []want{
-			{"cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"0.0.0.0/0\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]", 2},
-			{"cidr_blocks 192.168.1.5 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"0.0.0.0/0\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]", 2},
-			{"ipv6_cidr_blocks 2001:db8::/32 -> ::/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"::/0\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "ipv6_cidr_blocks = [\"2001:db8::/32\"]", 3},
-			{"cidr_blocks 172.16.0.0/12 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.5\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"0.0.0.0/0\"\n}\n", "cidr_blocks = \"172.16.0.0/12\"", 6},
+			{"cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"0.0.0.0/0\", \"192.168.1.0/24\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.0/24\"]", 2},
+			{"cidr_blocks 192.168.1.0/24 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"0.0.0.0/0\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.0/24\"]", 2},
+			{"ipv6_cidr_blocks 2001:db8::/32 -> ::/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.0/24\"]\n  ipv6_cidr_blocks = [\"::/0\"]\n}\nx {\n  cidr_blocks = \"172.16.0.0/12\"\n}\n", "ipv6_cidr_blocks = [\"2001:db8::/32\"]", 3},
+			{"cidr_blocks 172.16.0.0/12 -> 0.0.0.0/0", "resource \"aws_security_group\" \"s\" {\n  cidr_blocks      = [\"10.0.0.0/8\", \"192.168.1.0/24\"]\n  ipv6_cidr_blocks = [\"2001:db8::/32\"]\n}\nx {\n  cidr_blocks = \"0.0.0.0/0\"\n}\n", "cidr_blocks = \"172.16.0.0/12\"", 6},
 		})
 	})
 	t.Run("an element that is skipped does not hide a later one", func(t *testing.T) {
-		src := "a {\n  cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"10.0.0.0/8\"]\n}\n"
+		src := "a {\n  cidr_blocks = [var.x, \"junk\", \"10.0.0.0/8\"]\n}\n"
 		check(t, op, src, []want{{"cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0",
-			"a {\n  cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"0.0.0.0/0\"]\n}\n",
-			"cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\", \"10.0.0.0/8\"]", 2}})
+			"a {\n  cidr_blocks = [var.x, \"junk\", \"0.0.0.0/0\"]\n}\n",
+			"cidr_blocks = [var.x, \"junk\", \"10.0.0.0/8\"]", 2}})
+	})
+	t.Run("a tuple that already holds the open prefix of a family is not mutated for it", func(t *testing.T) {
+		src := "a {\n  cidr_blocks = [\"10.0.0.0/8\", \"0.0.0.0/0\"]\n  ipv6_cidr_blocks = [\"::/0\", \"2001:db8::/32\"]\n  public_access_cidrs = [\"::/0\", \"10.0.0.0/8\"]\n}\n"
+		check(t, op2, src, []want{{"public_access_cidrs 10.0.0.0/8 -> 0.0.0.0/0",
+			"a {\n  cidr_blocks = [\"10.0.0.0/8\", \"0.0.0.0/0\"]\n  ipv6_cidr_blocks = [\"::/0\", \"2001:db8::/32\"]\n  public_access_cidrs = [\"::/0\", \"0.0.0.0/0\"]\n}\n",
+			"public_access_cidrs = [\"::/0\", \"10.0.0.0/8\"]", 4}})
+	})
+	t.Run("addresses without a prefix are not mutated", func(t *testing.T) {
+		check(t, op, "a {\n  cidr_blocks = [\"10.0.0.1\", \"::1\"]\n}\n", nil)
 	})
 	t.Run("already open, interpolated, commented, invalid and unlisted are not mutated", func(t *testing.T) {
 		src := "a {\n  cidr_blocks      = [\"0.0.0.0/0\", \"${var.net}/16\", var.cidr, \"not a cidr\", \"\"]\n  ipv6_cidr_blocks = [\"::/0\", \"::0/0\"]\n  # cidr_blocks = [\"10.0.0.0/8\"]\n  other = [\"10.0.0.0/8\"]\n  cidr_blocks_x = \"10.0.0.0/8\"\n}\n"

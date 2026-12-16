@@ -22,17 +22,19 @@ var (
 	securityFlipExtendedAttrs = []string{
 		"skip_final_snapshot", "multi_az", "map_public_ip_on_launch",
 		"associate_public_ip_address", "enable_dns_support", "enable_dns_hostnames",
-		"point_in_time_recovery", "enabled",
+		"enabled",
 	}
-	securityCIDRAttrs = []string{"cidr_blocks", "ipv6_cidr_blocks"}
-	awsValueSwaps     = []Swap{
+	securityCIDRAttrs = []string{
+		"cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6", "public_access_cidrs",
+	}
+	awsValueSwaps = []Swap{
 		{Attr: "effect", From: "Deny", To: "Allow"},
 		{Attr: "Effect", From: "Deny", To: "Allow"},
 		{Attr: "http_tokens", From: "required", To: "optional"},
 		{Attr: "viewer_protocol_policy", From: "redirect-to-https", To: "allow-all"},
 		{Attr: "viewer_protocol_policy", From: "https-only", To: "allow-all"},
 		{Attr: "protocol", From: "HTTPS", To: "HTTP"},
-		{Attr: "status", From: "Enabled", To: "Suspended"},
+		{Attr: "status", From: "Enabled", To: "Disabled"},
 	}
 	securityKMSAttrs = []string{"kms_key_id", "kms_key_arn", "kms_master_key_id", "kms_key"}
 )
@@ -108,55 +110,75 @@ func attributeLineRange(src []byte, a *hclsyntax.Attribute) (start, end int) {
 
 // ValueSwap replaces, for each swap in order, the string literal From of the
 // attribute Attr with To, and also From under a literal key Attr of an object
-// (jsonencode({ Effect = "Deny" })). The description reads "Attr From -> To".
+// inside an attribute (jsonencode({ Effect = "Deny" })). Objects are not
+// searched in variable blocks (their defaults belong to flip_variable_default)
+// nor in tags and tags_all. The description reads "Attr From -> To".
 type ValueSwap struct{ Swaps []Swap }
+
+// swapSite is a place where a swap may apply: an attribute or an object key.
+type swapSite struct {
+	name  string
+	value hclsyntax.Expression
+}
+
+// swapSites returns every attribute and object key of src, ordered by offset.
+func swapSites(src []byte, file string) ([]swapSite, error) {
+	root, err := parseBody(src, file)
+	if err != nil {
+		return nil, err
+	}
+	var sites []swapSite
+	collect := func(body *hclsyntax.Body, objects bool) {
+		for _, a := range body.Attributes {
+			sites = append(sites, swapSite{a.Name, a.Expr})
+			if objects && a.Name != "tags" && a.Name != "tags_all" {
+				_ = hclsyntax.VisitAll(a.Expr, func(n hclsyntax.Node) hcl.Diagnostics {
+					if obj, ok := n.(*hclsyntax.ObjectConsExpr); ok {
+						for _, it := range obj.Items {
+							key, _ := literalKey(src, it.KeyExpr)
+							sites = append(sites, swapSite{key, it.ValueExpr})
+						}
+					}
+					return nil
+				})
+			}
+		}
+	}
+	collect(root, true)
+	for _, blk := range root.Blocks {
+		walkBody(blk.Body, func(at site) { collect(at.body, blk.Type != "variable") })
+	}
+	sortByOffset(sites, func(s swapSite) int { return s.value.Range().Start.Byte })
+	return sites, nil
+}
 
 // Mutate implements domain.Operator.
 func (o ValueSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
-	attrs, err := attributes(src, file, nil)
+	sites, err := swapSites(src, file)
 	if err != nil {
 		return nil, err
 	}
 	var out []domain.Mutant
 	for _, sw := range o.Swaps {
-		var sites []hclsyntax.Expression
-		for _, a := range attrs {
-			if a.Name == sw.Attr {
-				sites = append(sites, a.Expr)
-			}
-			_ = hclsyntax.VisitAll(a.Expr, func(n hclsyntax.Node) hcl.Diagnostics {
-				obj, ok := n.(*hclsyntax.ObjectConsExpr)
-				if !ok {
-					return nil
-				}
-				for _, it := range obj.Items {
-					if key, _ := literalKey(src, it.KeyExpr); key == sw.Attr {
-						sites = append(sites, it.ValueExpr)
-					}
-				}
-				return nil
-			})
-		}
-		sortByOffset(sites, func(e hclsyntax.Expression) int { return e.Range().Start.Byte })
-		for _, e := range sites {
-			if v, ok := stringLiteral(e); !ok || v != sw.From {
+		for _, st := range sites {
+			if st.name != sw.Attr {
 				continue
 			}
-			r := e.Range()
-			line := lineOf(src, r.Start.Byte)
-			out = append(out, domain.Mutant{
-				File: file, Line: line, Description: sw.Attr + " " + sw.From + " -> " + sw.To,
-				SourceLine:  sourceLine(src, line),
-				MutatedText: splice(src, r.Start.Byte, r.End.Byte, `"`+sw.To+`"`),
-			})
+			if v, ok := stringLiteral(st.value); !ok || v != sw.From {
+				continue
+			}
+			r := st.value.Range()
+			out = append(out, newMutant(src, file, r.Start.Byte, sw.Attr+" "+sw.From+" -> "+sw.To,
+				splice(src, r.Start.Byte, r.End.Byte, `"`+sw.To+`"`)))
 		}
 	}
 	return out, nil
 }
 
-// OpenCIDR opens each literal IPv4 (IPv6) address or prefix of the listed
-// attributes to 0.0.0.0/0 (::/0), one element at a time. Elements that are
-// already open, interpolated or not an address are left alone.
+// OpenCIDR opens each literal IPv4 (IPv6) prefix of the listed attributes to
+// 0.0.0.0/0 (::/0), one element at a time. Elements that are already open,
+// interpolated or not a prefix are left alone, and so are the elements of a
+// tuple that already holds the open prefix of their family (equivalent mutants).
 type OpenCIDR struct{ Attrs []string }
 
 // Mutate implements domain.Operator.
@@ -174,54 +196,39 @@ func (o OpenCIDR) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 		if tup, ok := a.Expr.(*hclsyntax.TupleConsExpr); ok {
 			elems = tup.Exprs
 		}
-		for _, e := range elems {
+		prefixes := make([]netip.Prefix, len(elems))
+		texts := make([]string, len(elems))
+		opened := map[bool]bool{}
+		for i, e := range elems {
 			v, ok := stringLiteral(e)
 			if !ok {
 				continue
 			}
-			open, ok := openedCIDR(v)
-			if !ok {
+			if p, err := netip.ParsePrefix(v); err == nil {
+				prefixes[i], texts[i] = p, v
+				opened[p.Addr().Is4()] = opened[p.Addr().Is4()] || p.Bits() == 0
+			}
+		}
+		for i, e := range elems {
+			p := prefixes[i]
+			if !p.IsValid() || opened[p.Addr().Is4()] {
 				continue
 			}
+			open := "::/0"
+			if p.Addr().Is4() {
+				open = "0.0.0.0/0"
+			}
 			r := e.Range()
-			line := lineOf(src, r.Start.Byte)
-			out = append(out, domain.Mutant{
-				File: file, Line: line, Description: a.Name + " " + v + " -> " + open,
-				SourceLine:  sourceLine(src, line),
-				MutatedText: splice(src, r.Start.Byte, r.End.Byte, `"`+open+`"`),
-			})
+			out = append(out, newMutant(src, file, r.Start.Byte,
+				a.Name+" "+texts[i]+" -> "+open, splice(src, r.Start.Byte, r.End.Byte, `"`+open+`"`)))
 		}
 	}
 	return out, nil
 }
 
-// openedCIDR returns the all-addresses prefix of the family of v, and false
-// when v is not an IP or prefix or is already open.
-func openedCIDR(v string) (string, bool) {
-	var addr netip.Addr
-	if p, err := netip.ParsePrefix(v); err == nil {
-		if p.Bits() == 0 {
-			return "", false
-		}
-		addr = p.Addr()
-	} else if ip, err := netip.ParseAddr(v); err == nil {
-		addr = ip
-	} else {
-		return "", false
-	}
-	if addr.Is4() {
-		return "0.0.0.0/0", true
-	}
-	return "::/0", true
-}
-
 func attrMutant(file string, src []byte, a *hclsyntax.Attribute,
 	desc, mutated string) domain.Mutant {
-	line := lineOf(src, a.SrcRange.Start.Byte)
-	return domain.Mutant{
-		File: file, Line: line, Description: desc,
-		SourceLine: sourceLine(src, line), MutatedText: mutated,
-	}
+	return newMutant(src, file, a.SrcRange.Start.Byte, desc, mutated)
 }
 
 // securitySpecs returns the security group of the catalog.
