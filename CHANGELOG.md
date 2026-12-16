@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/Endika/tfmutate/compare/v1.1.0...v1.1.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **adapters:** copy local modules called through ../ into the workspace ([295a965](https://github.com/Endika/tfmutate/commit/295a9650cfea9bbdab03e82aed37502cd15893fb))
+
 ## [1.1.0](https://github.com/Endika/tfmutate/compare/v1.0.2...v1.1.0) (2026-12-16)
 
 
