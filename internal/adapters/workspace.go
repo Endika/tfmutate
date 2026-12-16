@@ -19,13 +19,14 @@ import (
 const initTailLines = 20
 
 // RunnerFactory creates one scratch workspace per worker under ScratchRoot.
-// The first Create for a module builds ScratchRoot/template/<hash of path>/<module> (copy,
-// optional isolation, one terraform init); every worker is then a linkTree of
-// that template, so init runs once per module. Isolate runs every test in its
-// own file so each mutant is checked against all tests (needed for the kill
-// matrix), at the cost of speed. Timeout bounds each terraform test run and the
-// validate of the template; zero
-// means no limit. Use it through a pointer: it holds the per-module state.
+// The first Create for a module builds ScratchRoot/template/<hash of path>/
+// (the module and the local modules it calls, laid out as in the source tree;
+// optional isolation, one terraform init in the module); every worker is then
+// a linkTree of that template, so init runs once per module. Isolate runs
+// every test in its own file so each mutant is checked against all tests
+// (needed for the kill matrix), at the cost of speed. Timeout bounds each
+// terraform test run and the validate of the template; zero means no limit.
+// Use it through a pointer: it holds the per-module state.
 type RunnerFactory struct {
 	ScratchRoot string
 	Isolate     bool
@@ -44,25 +45,30 @@ type RunnerFactory struct {
 	validates map[string]bool
 }
 
-// Create links the module template into ScratchRoot/worker-N/<module>,
-// building the template first if this is the first call for the module.
+// Create links the module template into ScratchRoot/worker-N/, building the
+// template first if this is the first call for the module.
 func (f *RunnerFactory) Create(ctx context.Context, module string,
 	worker int) (domain.TestRunner, error) {
 	abs, err := filepath.Abs(module)
 	if err != nil {
 		return nil, err
 	}
-	template, err := f.ensureTemplate(ctx, abs)
+	plan, err := planLayout(abs)
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(f.ScratchRoot, fmt.Sprintf("worker-%d", worker), filepath.Base(abs))
-	if err := os.RemoveAll(dir); err != nil {
+	template, err := f.ensureTemplate(ctx, abs, plan)
+	if err != nil {
 		return nil, err
 	}
-	if err := linkTree(template, dir); err != nil {
+	tree := filepath.Join(f.ScratchRoot, fmt.Sprintf("worker-%d", worker))
+	if err := os.RemoveAll(tree); err != nil {
+		return nil, err
+	}
+	if err := linkTree(template, tree); err != nil {
 		return nil, fmt.Errorf("link %s: %w", module, err)
 	}
+	dir := filepath.Join(tree, plan.moduleRel)
 	f.mu.Lock()
 	validates := f.validates[abs]
 	f.mu.Unlock()
@@ -76,24 +82,25 @@ func (f *RunnerFactory) Isolated() bool { return f.Isolate }
 
 // ensureTemplate builds the template once per module; a failed build is not
 // remembered, so a later call retries.
-func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string) (string, error) {
+func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string,
+	plan layout) (string, error) {
 	// Keyed by the absolute path so same-named modules in different places
 	// cannot share a template.
 	sum := sha256.Sum256([]byte(abs))
-	template := filepath.Join(f.ScratchRoot, "template", hex.EncodeToString(sum[:6]),
-		filepath.Base(abs))
+	template := filepath.Join(f.ScratchRoot, "template", hex.EncodeToString(sum[:6]))
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.ready[abs] {
 		return template, nil
 	}
-	if err := f.copyTemplate(abs, template); err != nil {
+	if err := f.copyTemplate(plan, template); err != nil {
 		return "", err
 	}
-	if err := f.initTemplate(ctx, template); err != nil {
+	moduleDir := filepath.Join(template, plan.moduleRel)
+	if err := f.initTemplate(ctx, moduleDir); err != nil {
 		return "", err
 	}
-	validates, err := f.templateValidates(ctx, template)
+	validates, err := f.templateValidates(ctx, moduleDir)
 	if err != nil {
 		return "", err
 	}
@@ -101,15 +108,21 @@ func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string) (string,
 	return template, nil
 }
 
-func (f *RunnerFactory) copyTemplate(abs, template string) error {
+func (f *RunnerFactory) copyTemplate(plan layout, template string) error {
 	if err := os.RemoveAll(template); err != nil {
 		return err
 	}
-	if err := copyTree(abs, template); err != nil {
-		return fmt.Errorf("copy %s: %w", abs, err)
+	for _, dir := range plan.copies {
+		rel, err := filepath.Rel(plan.root, dir)
+		if err != nil {
+			return err
+		}
+		if err := copyTree(dir, filepath.Join(template, rel)); err != nil {
+			return fmt.Errorf("copy %s: %w", dir, err)
+		}
 	}
 	if f.Isolate {
-		return IsolateRuns(filepath.Join(template, "tests"))
+		return IsolateRuns(filepath.Join(template, plan.moduleRel, "tests"))
 	}
 	return nil
 }
