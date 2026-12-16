@@ -27,8 +27,9 @@ import (
 // wherever they live, even outside the module's repository; registry and git
 // sources are pinned by the source string itself.
 //
-// The mutation workspace copies only the module directory, so a module whose
-// local source lies outside it is fingerprinted but does not run there.
+// The mutation workspace copies those local modules too, with their layout
+// relative to the module. The `source` of `run` blocks in tests and paths read
+// with `file("../x")` are not followed.
 //
 // Note: .terraform.lock.hcl is usually gitignored. Without one, providers are
 // re-resolved on every init and a new provider release is not part of the

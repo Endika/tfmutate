@@ -264,8 +264,10 @@ blocks.
   `.terraform.lock.hcl`, or provider updates go unnoticed.
 - **Failing tests first.** If the unmutated tests fail, nothing is mutated and
   the exit code is `2`.
-- **Local modules.** Modules called through `./` or `../` count for the cache,
-  but only the module directory is copied into the workspace where mutants run.
+- **Local modules.** Modules called through `./` or `../` count for the cache
+  and are copied into the workspace with their layout relative to the module.
+  The `source` of `run` blocks in tests and paths read with `file("../x")` are
+  not followed.
 - **Stopping terraform.** When a mutant is detected early or a run times out,
   tfmutate stops terraform as Ctrl-C does, so `terraform test` still destroys
   what `apply` runs created; it waits up to 2 minutes before killing it.

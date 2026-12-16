@@ -923,3 +923,84 @@ func TestCreateSkipsGitMetadata(t *testing.T) {
 		}
 	}
 }
+
+const checkSibling = `test -f ../shared/main.tf || exit 1
+echo "$PWD" >> `
+
+func writeSiblingTree(t *testing.T) (root string) {
+	t.Helper()
+	root = t.TempDir()
+	writeFile(t, filepath.Join(root, "mods", "app", "main.tf"), "module \"s\" {\n  source = \"../shared\"\n}\n")
+	writeFile(t, filepath.Join(root, "mods", "app", "tests", "a.tftest.hcl"), "run \"one\" {\n}\n")
+	writeFile(t, filepath.Join(root, "mods", "shared", "main.tf"), "shared\n")
+	return root
+}
+
+func TestCreateCopiesLocalSiblingModuleWithItsLayout(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	f := factory(t, fakeTerraform(t, checkSibling+log))
+	root := writeSiblingTree(t)
+	r, err := f.Create(context.Background(), filepath.Join(root, "mods", "app"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "mutant\n"}); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(f.ScratchRoot, "worker-2", "app")
+	if _, err := os.Stat(filepath.Join(ws, "..", "shared", "main.tf")); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	if n := len(strings.Split(strings.TrimSpace(string(b)), "\n")); n != 3 {
+		t.Fatalf("init, validate and test must all see the dependency: %q", b)
+	}
+}
+
+func TestCreateKeepsDepthWhenDependencyIsInAnotherBranch(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a", "app", "main.tf"), "module \"s\" {\n  source = \"../../b/shared\"\n}\n")
+	writeFile(t, filepath.Join(root, "b", "shared", "main.tf"), "shared\n")
+	f := factory(t, fakeTerraform(t, `test -f ../../b/shared/main.tf || exit 1`))
+	if _, err := f.Create(context.Background(), filepath.Join(root, "a", "app"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.ScratchRoot, "worker-0", "a", "app", "main.tf")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateCopiesADependencyThatContainsTheModuleOnce(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "main.tf"), "top\n")
+	writeFile(t, filepath.Join(root, "nested", "main.tf"), "module \"p\" {\n  source = \"../\"\n}\n")
+	f := factory(t, fakeTerraform(t, `test -f ../main.tf || exit 1`))
+	if _, err := f.Create(context.Background(), filepath.Join(root, "nested"), 0); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(f.ScratchRoot, "worker-0")
+	for _, p := range []string{"main.tf", "nested/main.tf"} {
+		if _, err := os.Stat(filepath.Join(ws, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRealTerraformOnModuleWithLocalSibling(t *testing.T) {
+	if _, err := exec.LookPath("terraform"); err != nil {
+		t.Skip("terraform not on PATH")
+	}
+	root := filepath.Join(t.TempDir(), "sibling-module")
+	if err := copyTree(filepath.Join("testdata", "sibling-module"), root); err != nil {
+		t.Fatal(err)
+	}
+	f := &RunnerFactory{ScratchRoot: t.TempDir(), Timeout: 2 * time.Minute}
+	r, err := f.Create(context.Background(), filepath.Join(root, "app"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := r.Run(context.Background(), nil)
+	if err != nil || !base.Passed {
+		t.Fatalf("baseline %+v %v", base, err)
+	}
+}
