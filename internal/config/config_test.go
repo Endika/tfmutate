@@ -70,7 +70,6 @@ operators    = ["core", "tags"]
 tag_prefixes = ["x:", "y:"]
 equivalents  = "eq/list.txt"
 timeout      = "90s"
-security_attributes_extra = ["flag_a"]
 `)
 	c, err := Load(p)
 	if err != nil {
@@ -81,10 +80,6 @@ security_attributes_extra = ["flag_a"]
 		c.Equivalents != "eq/list.txt" || c.Timeout != "90s" ||
 		c.Dir != dir {
 		t.Fatalf("%+v", c)
-	}
-	if got := c.OperatorOverrides["flip_bool"].Extra["attributes"]; !reflect.DeepEqual(got, []string{"flag_a"}) ||
-		!c.DeprecatedSecurityAttributesExtra {
-		t.Errorf("the deprecated alias must become flip_bool attributes_extra: %+v", c)
 	}
 	if d, ok := c.TimeoutDuration(); !ok || d != 90*time.Second {
 		t.Errorf("timeout %v %v", d, ok)
@@ -224,9 +219,6 @@ operator "value_swap" {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DeprecatedSecurityAttributesExtra {
-		t.Error("no alias was used")
-	}
 	no, yes := false, true
 	swaps := []operators.Swap{{Attr: "sse_algorithm", From: "aws:kms", To: "AES256"}}
 	want := map[string]operators.Override{
@@ -246,43 +238,10 @@ operator "value_swap" {
 	}
 }
 
-func TestLoadAliasAddsToTheFlipBoolBlockWithoutDuplicates(t *testing.T) {
-	c, err := Load(write(t, t.TempDir(), FileName, `
-security_attributes_extra = ["b", "c"]
-operator "flip_bool" {
-  attributes_extra = ["a", "b"]
-}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := c.OperatorOverrides["flip_bool"].Extra["attributes"]
-	if !reflect.DeepEqual(got, []string{"a", "b", "b", "c"}) { // Resolve drops the duplicate
-		t.Fatalf("got %v", got)
-	}
-}
-
 func TestLoadReportsTheFirstErrorAcrossBlocksAndAttributes(t *testing.T) {
 	p := write(t, t.TempDir(), FileName, "operator \"nope\" {}\nbogus = 1\n")
 	if _, err := Load(p); err == nil || !strings.Contains(err.Error(), p+":1") {
 		t.Fatalf("got %v", err)
-	}
-}
-
-func TestLoadAliasDoesNotReenableAFlipBoolBlockThatIsOff(t *testing.T) {
-	c, err := Load(write(t, t.TempDir(), FileName, `
-security_attributes_extra = ["x"]
-operator "flip_bool" { enabled = false }
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o := c.OperatorOverrides["flip_bool"]; o.Enabled == nil || *o.Enabled {
-		t.Fatalf("flip_bool must stay disabled: %+v", o)
-	}
-	only, err := Load(write(t, t.TempDir(), FileName, "security_attributes_extra = [\"x\"]\n"))
-	if err != nil || only.OperatorOverrides["flip_bool"].Enabled != nil {
-		t.Fatalf("the alias alone must not enable flip_bool: %+v %v", only, err)
 	}
 }
 

@@ -37,7 +37,6 @@ func mergeFile(cfg config, fc tfconfig.Config) config {
 	cfg.Groups = fc.Groups
 	cfg.OperatorOverrides = fc.OperatorOverrides
 	cfg.TagPrefixes = fc.TagPrefixes
-	cfg.DeprecatedSecurityAttributesExtra = fc.DeprecatedSecurityAttributesExtra
 	return cfg
 }
 

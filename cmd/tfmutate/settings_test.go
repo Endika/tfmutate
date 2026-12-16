@@ -14,14 +14,13 @@ func TestMergeFilePrecedence(t *testing.T) {
 	enabled := true
 	fc := tfconfig.Config{
 		Groups: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: "2m",
-		OperatorOverrides:                 map[string]operators.Override{"flip_bool": {Enabled: &enabled}},
-		DeprecatedSecurityAttributesExtra: true, Dir: "/base",
+		OperatorOverrides: map[string]operators.Override{"flip_bool": {Enabled: &enabled}},
+		Dir:               "/base",
 	}
 	got := mergeFile(config{Timeout: defaultTimeout()}, fc)
 	if got.Timeout != 2*time.Minute || got.Equivalents != "/base/e.txt" ||
 		!reflect.DeepEqual(got.Groups, []string{"core"}) || got.TagPrefixes != &prefixes ||
-		!reflect.DeepEqual(got.OperatorOverrides, fc.OperatorOverrides) ||
-		!got.DeprecatedSecurityAttributesExtra {
+		!reflect.DeepEqual(got.OperatorOverrides, fc.OperatorOverrides) {
 		t.Errorf("file values not applied: %+v", got)
 	}
 	got = mergeFile(config{Timeout: 5 * time.Second, TimeoutSet: true, Equivalents: "flag.txt", EquivalentsSet: true}, fc)

@@ -132,10 +132,6 @@ func resolveInvocation(argv []string, stdout, stderr io.Writer) (
 		outf(stderr, "tfmutate: %v\n", err)
 		return inv, 2, true
 	}
-	if cfg.DeprecatedSecurityAttributesExtra && !cfg.Quiet {
-		outf(stderr, "tfmutate: warning: security_attributes_extra is deprecated; "+
-			"use operator \"flip_bool\" { attributes_extra = [...] }\n")
-	}
 	if cfg.ListOperators {
 		writeOperatorList(stdout, groups, cfg.OperatorOverrides)
 		return inv, 0, true

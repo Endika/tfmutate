@@ -41,8 +41,6 @@ type config struct {
 	// OperatorOverrides are the operator "<name>" blocks, already validated by Load.
 	OperatorOverrides map[string]operators.Override
 	TagPrefixes       *[]string // nil means auto-detect
-	// DeprecatedSecurityAttributesExtra: the file used the obsolete alias; main warns.
-	DeprecatedSecurityAttributesExtra bool
 }
 
 func usageText() string {
@@ -129,10 +127,6 @@ configuration file:
     An operator runs when its block says enabled = true, or when its group is
     selected, it is a default (D) operator and the block does not say
     enabled = false. Values must be literals; the file is limited to 1 MiB.
-
-  security_attributes_extra = [...] is deprecated: use
-  operator "flip_bool" { attributes_extra = [...] }. It still works and warns on stderr
-  (unless -q).
 `
 }
 
