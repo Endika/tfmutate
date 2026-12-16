@@ -158,10 +158,10 @@ exit 0`)
 	waitGone(t, readPID(t, pidFile), 3*time.Second)
 }
 
-func TestTerraformRunEscalationKillsTermIgnoringPlugins(t *testing.T) {
+func TestTerraformRunEscalationKillsIntIgnoringPlugins(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	// The plugin ignores SIGTERM and has its own stdio; terraform dies on it.
-	bin := fakeTerraform(t, `sh -c 'trap "" TERM; exec sleep 30' </dev/null >/dev/null 2>&1 &
+	// The plugin ignores SIGINT and has its own stdio; terraform dies on it.
+	bin := fakeTerraform(t, `sh -c 'trap "" INT; exec sleep 30' </dev/null >/dev/null 2>&1 &
 echo $! > `+pidFile+`
 wait`)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
@@ -173,8 +173,8 @@ wait`)
 	waitGone(t, readPID(t, pidFile), 3*time.Second)
 }
 
-func TestTerraformRunSIGKILLsTermIgnoringLeader(t *testing.T) {
-	bin := fakeTerraform(t, `trap '' TERM
+func TestTerraformRunSIGKILLsIntIgnoringLeader(t *testing.T) {
+	bin := fakeTerraform(t, `trap '' INT
 for i in $(seq 1 100); do sleep 0.1; done`)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -188,35 +188,72 @@ for i in $(seq 1 100); do sleep 0.1; done`)
 	}
 }
 
-func TestTerraformRunDefaultGraceLetsTermHandlerFinish(t *testing.T) {
+func TestTerraformRunDefaultGraceLetsIntHandlerFinish(t *testing.T) {
 	mark := filepath.Join(t.TempDir(), "mark")
-	bin := fakeTerraform(t, `trap 'sleep 0.5; echo ok > `+mark+`; exit 0' TERM
+	bin := fakeTerraform(t, `trap 'sleep 0.5; echo ok > `+mark+`; exit 0' INT
 sleep 30 &
 wait`)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	_, _, _ = Terraform{Bin: bin}.Run(ctx, t.TempDir())
 	if _, err := os.Stat(mark); err != nil {
-		t.Fatalf("TERM handler was cut short: %v", err)
+		t.Fatalf("INT handler was cut short: %v", err)
 	}
 }
 
-func TestTerraformRunSendsSIGTERMToTheWholeGroup(t *testing.T) {
-	mark := filepath.Join(t.TempDir(), "child-mark")
-	bin := fakeTerraform(t, `sh -c 'trap "echo ok > `+mark+`; exit 0" TERM; sleep 30 & wait' </dev/null >/dev/null 2>&1 &
-trap 'sleep 1; exit 0' TERM
+func TestTerraformRunSendsSIGINTToTheLeaderAndThePluginOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	plugin, leader, ready := filepath.Join(dir, "plugin"), filepath.Join(dir, "leader"), filepath.Join(dir, "ready")
+	bin := fakeTerraform(t, pyPlugin(plugin, ready)+`
+trap 'echo ok > `+leader+`; sleep 1; exit 0' INT
+trap 'echo term > `+leader+`; exit 0' TERM
+while [ ! -e `+ready+` ]; do sleep 0.05; done
 sleep 30 &
 wait`)
-	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
-	defer cancel()
-	_, _, _ = Terraform{Bin: bin, killAfter: 3 * time.Second}.Run(ctx, t.TempDir())
-	if _, err := os.Stat(mark); err != nil {
-		t.Fatalf("plugin did not get SIGTERM: %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		waitFile(t, ready, 5*time.Second)
+		cancel()
+	}()
+	_, _, err := Terraform{Bin: bin, killAfter: 3 * time.Second}.Run(ctx, t.TempDir())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v", err)
 	}
+	if b, _ := os.ReadFile(leader); strings.TrimSpace(string(b)) != "ok" {
+		t.Fatalf("leader did not get SIGINT: %q", b)
+	}
+	waitFile(t, plugin, 3*time.Second)
+}
+
+// pyPlugin returns a shell command line that runs a fake provider plugin: a
+// python child that handles SIGINT by writing mark, and writes ready once its
+// handler is installed. Python is needed because a background job of a
+// non-interactive sh has SIGINT ignored and a trap cannot undo that.
+func pyPlugin(mark, ready string) string {
+	return `python3 -c 'import signal, sys, time
+def handler(*_):
+    open(sys.argv[1], "w").write("ok")
+    sys.exit(0)
+signal.signal(signal.SIGINT, handler)
+open(sys.argv[2], "w").write("ok")
+time.sleep(30)' ` + mark + " " + ready + " </dev/null >/dev/null 2>&1 &"
+}
+
+// waitFile polls until path exists.
+func waitFile(t *testing.T, path string, within time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%s never appeared", path)
 }
 
 func TestTerraformGrace(t *testing.T) {
-	if got := (Terraform{}).grace(); got != 10*time.Second {
+	if got := (Terraform{}).grace(); got != 2*time.Minute {
 		t.Fatalf("default grace %v", got)
 	}
 	if got := (Terraform{killAfter: 250 * time.Millisecond}).grace(); got != 250*time.Millisecond {
@@ -247,10 +284,10 @@ func waitGroupGone(t *testing.T, pgid int, within time.Duration) {
 
 func TestRunUntilStopsAtFirstMatchAndKillsTheWholeGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "leader.pid")
-	// The leader ignores TERM and so does a plugin child holding the output.
+	// The leader ignores INT and so does a plugin child holding the output.
 	bin := fakeTerraform(t, `echo $$ > `+pidFile+`
-trap '' TERM
-sh -c 'trap "" TERM; sleep 60' &
+trap '' INT
+sh -c 'trap "" INT; sleep 60' &
 echo starting
 `+failLine+`
 sleep 60`)
@@ -340,11 +377,13 @@ func TestRunUntilNeverPassesEmptyLinesToStop(t *testing.T) {
 	}
 }
 
-func TestRunUntilSendsSIGTERMToTheWholeGroupOnStop(t *testing.T) {
-	mark := filepath.Join(t.TempDir(), "child-mark")
-	bin := fakeTerraform(t, `sh -c 'trap "echo ok > `+mark+`; exit 0" TERM; sleep 30 & wait' </dev/null >/dev/null 2>&1 &
-trap 'sleep 1; exit 0' TERM
-sleep 0.3
+func TestRunUntilSendsSIGINTToTheLeaderAndThePluginOnStop(t *testing.T) {
+	dir := t.TempDir()
+	plugin, leader, ready := filepath.Join(dir, "plugin"), filepath.Join(dir, "leader"), filepath.Join(dir, "ready")
+	bin := fakeTerraform(t, pyPlugin(plugin, ready)+`
+trap 'echo ok > `+leader+`; sleep 1; exit 0' INT
+trap 'echo term > `+leader+`; exit 0' TERM
+while [ ! -e `+ready+` ]; do sleep 0.05; done
 `+failLine+`
 sleep 30 &
 wait`)
@@ -352,9 +391,10 @@ wait`)
 	if err != nil || !stopped {
 		t.Fatalf("stopped=%v err=%v", stopped, err)
 	}
-	if _, err := os.Stat(mark); err != nil {
-		t.Fatalf("plugin did not get SIGTERM: %v", err)
+	if b, _ := os.ReadFile(leader); strings.TrimSpace(string(b)) != "ok" {
+		t.Fatalf("leader did not get SIGINT: %q", b)
 	}
+	waitFile(t, plugin, 3*time.Second)
 }
 
 func TestRunUntilReturnsWhenAProcessEscapedTheGroupHoldingTheOutput(t *testing.T) {

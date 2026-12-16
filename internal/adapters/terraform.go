@@ -27,22 +27,25 @@ const (
 // Terraform runs the terraform binary. Bin "" means "terraform" on PATH.
 type Terraform struct {
 	Bin string
-	// killAfter overrides the SIGTERM-to-SIGKILL grace period (tests only).
+	// killAfter overrides the SIGINT-to-SIGKILL grace period (tests only).
 	killAfter time.Duration
 }
 
+// grace is long enough for terraform to destroy what an apply run created.
 func (t Terraform) grace() time.Duration {
 	if t.killAfter != 0 {
 		return t.killAfter
 	}
-	return 10 * time.Second
+	return 2 * time.Minute
 }
 
 // Run runs terraform in dir in its own process group with stdout and stderr
 // combined. A non-zero exit status is reported as code, not as an error. When
-// ctx ends, the whole group (terraform and its provider plugins) gets SIGTERM
-// and, after a grace period, SIGKILL; ctx.Err() is returned. After every run
-// the group is SIGKILLed so no plugin is left behind.
+// ctx ends, the whole group (terraform and its provider plugins) gets SIGINT,
+// as on a terminal Ctrl-C, and, after a grace period, SIGKILL; ctx.Err() is
+// returned. SIGINT, not SIGTERM: plugins ignore it, so terraform can still
+// clean up what it created. After every run the group is SIGKILLed so no
+// plugin is left behind.
 func (t Terraform) Run(ctx context.Context, dir string,
 	args ...string) (code int, out []byte, err error) {
 	code, out, _, err = t.RunUntil(ctx, dir, nil, args...)
@@ -51,8 +54,8 @@ func (t Terraform) Run(ctx context.Context, dir string,
 
 // RunUntil is Run with an early exit: stop is called with every output line
 // (without its newline) and, the first time it returns true, the group gets
-// SIGTERM and, after the grace period, SIGKILL. The whole output seen so far
-// is returned with stopped=true. A nil stop never stops the run.
+// SIGINT (see Run) and, after the grace period, SIGKILL. The whole output seen
+// so far is returned with stopped=true. A nil stop never stops the run.
 func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []byte) bool,
 	args ...string) (code int, out []byte, stopped bool, err error) {
 	bin := t.Bin
@@ -74,7 +77,7 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 	cmd.Stdout = w
 	cmd.Stderr = w
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT) }
 	cmd.WaitDelay = grace // then Go kills the leader with SIGKILL
 
 	startErr := cmd.Start()
@@ -100,7 +103,7 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 			if stop != nil && !wasStop.Load() && len(line) > 0 &&
 				stop(bytes.TrimSuffix(line, []byte("\n"))) {
 				wasStop.Store(true)
-				signalGroup(syscall.SIGTERM)
+				signalGroup(syscall.SIGINT)
 				killTimer.Store(time.AfterFunc(grace, func() { signalGroup(syscall.SIGKILL) }))
 			}
 			if rerr != nil {
@@ -111,7 +114,7 @@ func (t Terraform) RunUntil(ctx context.Context, dir string, stop func(line []by
 
 	waitErr := cmd.Wait()
 	// Whatever happened, no member of the group may outlive the run: plugins
-	// can ignore SIGTERM or outlive terraform. ESRCH (nobody left) is harmless.
+	// can ignore SIGINT or outlive terraform. ESRCH (nobody left) is harmless.
 	signalGroup(syscall.SIGKILL)
 	select {
 	case <-readDone: // EOF: every holder of the pipe is dead

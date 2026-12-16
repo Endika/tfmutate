@@ -175,7 +175,7 @@ func cancelOnSignal(ctx context.Context, cancel context.CancelFunc) (*atomic.Int
 	var received atomic.Int32
 	go func() {
 		// Only the first signal is acted on. A second one stays in the channel,
-		// so a repeated Ctrl-C still waits for terraform's SIGTERM grace period.
+		// so a repeated Ctrl-C still waits for terraform's SIGINT grace period.
 		select {
 		case s := <-sigs:
 			received.Store(int32(s.(syscall.Signal)))
