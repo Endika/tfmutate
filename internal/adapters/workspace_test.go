@@ -152,6 +152,15 @@ fi`)
 	}
 }
 
+func TestWorkspaceRunReportsAFailedRestore(t *testing.T) {
+	bin := fakeTerraform(t, `if [ "$1" = test ]; then rm main.tf && mkdir main.tf; fi`)
+	r, _ := runner(t, factory(t, bin))
+	_, err := r.Run(context.Background(), &domain.Replacement{File: "main.tf", Text: "mutated\n"})
+	if err == nil || !strings.Contains(err.Error(), "restore") {
+		t.Fatalf("got %v, want the restore error", err)
+	}
+}
+
 func TestWorkspaceRunSeesTheReplacementAndBaselinePasses(t *testing.T) {
 	bin := fakeTerraform(t, `if [ "$1" = test ]; then if grep -q mutated main.tf; then exit 1; fi; fi`)
 	r, _ := runner(t, factory(t, bin))
