@@ -78,9 +78,7 @@ type runBlock struct {
 	Start, End int
 }
 
-// runBlocks returns the top-level run blocks of a test file, ordered by
-// offset. Start includes the blanks that indent the block's first line, so
-// cutting the block leaves no stray indentation behind.
+// runBlocks returns the top-level run blocks of a test file, ordered by offset.
 func runBlocks(src []byte, filename string) ([]runBlock, error) {
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
 	if diags.HasErrors() {
@@ -91,15 +89,11 @@ func runBlocks(src []byte, filename string) ([]runBlock, error) {
 		if b.Type != "run" {
 			continue
 		}
-		start := b.Range().Start.Byte
-		for start > 0 && (src[start-1] == ' ' || src[start-1] == '\t') {
-			start--
-		}
 		name := ""
 		if len(b.Labels) > 0 {
 			name = b.Labels[0]
 		}
-		blocks = append(blocks, runBlock{name, start, b.Range().End.Byte})
+		blocks = append(blocks, runBlock{name, b.Range().Start.Byte, b.Range().End.Byte})
 	}
 	return blocks, nil
 }
