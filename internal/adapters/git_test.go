@@ -116,3 +116,12 @@ func TestGitChangeDetectorIgnoresTestsOfNestedModules(t *testing.T) {
 		t.Fatalf("all=%v err=%v", all, err)
 	}
 }
+
+func TestGitChangeDetectorIgnoresSameNamedFilesOfNestedModules(t *testing.T) {
+	repo := rootModuleRepo(t)
+	writeFile(t, filepath.Join(repo, "modules", "child", "main.tf"), "x\ny\n")
+	lines, all, err := GitChangeDetector{}.ChangedLines(repo, "HEAD")
+	if err != nil || all || len(lines) != 0 {
+		t.Fatalf("lines=%v all=%v err=%v", lines, all, err)
+	}
+}

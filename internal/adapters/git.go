@@ -63,15 +63,6 @@ func (GitChangeDetector) ChangedLines(module, since string) (map[string]map[int]
 	if err != nil {
 		return nil, false, err
 	}
-	top, err := runGit(abs, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, false, err
-	}
-	root := strings.TrimSpace(string(top))
-	rel, err := filepath.Rel(root, abs)
-	if err != nil {
-		return nil, false, err
-	}
 	names, err := runGit(abs, "diff", "--name-only", "--relative", "-z", since, "--", ".")
 	if err != nil {
 		return nil, false, err
@@ -81,7 +72,9 @@ func (GitChangeDetector) ChangedLines(module, since string) (map[string]map[int]
 			return nil, true, nil
 		}
 	}
-	diff, err := runGit(root, "diff", "-U0", since, "--", rel+"/*.tf")
+	// Without the glob magic, "*" also matches "/" and would pull in the .tf
+	// files of nested modules under the names of the top-level ones.
+	diff, err := runGit(abs, "diff", "-U0", "--relative", since, "--", ":(glob)*.tf")
 	if err != nil {
 		return nil, false, err
 	}
