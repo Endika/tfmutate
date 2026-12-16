@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0](https://github.com/Endika/tfmutate/compare/v0.1.3...v1.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** remove the security_attributes_extra alias
+* **equivalents:** accept only entries separated by " | "
+
+### Code Refactoring
+
+* **config:** remove the security_attributes_extra alias ([94a250a](https://github.com/Endika/tfmutate/commit/94a250a794b49f3bef5487d543867fd2d18e3c02))
+* **equivalents:** accept only entries separated by " | " ([1b199a6](https://github.com/Endika/tfmutate/commit/1b199a65489d0235d0b20221dfed2083ea0ad929))
+
 ## [0.1.3](https://github.com/Endika/tfmutate/compare/v0.1.2...v0.1.3) (2026-12-16)
 
 
