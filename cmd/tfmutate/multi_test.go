@@ -182,6 +182,19 @@ func TestRunRecursiveFindsTheModulesUnderTheRoot(t *testing.T) {
 	}
 }
 
+func TestRunWritesNoReportWhenNoModuleCompleted(t *testing.T) {
+	tree := t.TempDir()
+	writeAt(t, filepath.Join(tree, "bad", "main.tf"), "")
+	dest := filepath.Join(tree, "r.json")
+	var out, errOut strings.Builder
+	if code := run([]string{"-q", "--report", "json=" + dest, filepath.Join(tree, "bad")}, &out, &errOut); code != 2 {
+		t.Fatalf("code %d, err %q", code, errOut.String())
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Errorf("report written without any completed module: %v", err)
+	}
+}
+
 func TestRunRecursiveWithoutModulesIsAnError(t *testing.T) {
 	root := t.TempDir()
 	var out, errOut strings.Builder

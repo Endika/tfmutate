@@ -88,3 +88,15 @@ func TestFindModulesMissingRootIsAnError(t *testing.T) {
 		t.Error("want an error")
 	}
 }
+
+func TestFindModulesDoesNotLookInsideAModulesTests(t *testing.T) {
+	root := t.TempDir()
+	touch(t, root, "m/tests/a.tftest.hcl", "m/tests/fixture/tests/b.tftest.hcl")
+	got, err := FindModules(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(root, "m")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
