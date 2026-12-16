@@ -230,25 +230,11 @@ func coreSpecs() []Spec {
 		},
 		{
 			Name: "compare_swap", Group: GroupCore, OnByDefault: true,
-			Build: func(Settings) domain.Operator {
-				return tokenSwaps(
-					[3]string{` == `, " != ", "== -> !="},
-					[3]string{` != `, " == ", "!= -> =="},
-					[3]string{` <= `, " > ", "<= -> >"},
-					[3]string{` >= `, " < ", ">= -> <"},
-					[3]string{` > `, " >= ", "> -> >="},
-					[3]string{` < `, " <= ", "< -> <="},
-				)
-			},
+			Build: func(Settings) domain.Operator { return swapTokens(compareSwaps) },
 		},
 		{
 			Name: "boolean_swap", Group: GroupCore, OnByDefault: true,
-			Build: func(Settings) domain.Operator {
-				return tokenSwaps(
-					[3]string{` && `, " || ", "&& -> ||"},
-					[3]string{` \|\| `, " && ", "|| -> &&"},
-				)
-			},
+			Build: func(Settings) domain.Operator { return swapTokens(booleanSwaps) },
 		},
 		{
 			Name: "quantifier_swap", Group: GroupCore, OnByDefault: true,

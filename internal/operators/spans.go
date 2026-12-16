@@ -131,12 +131,16 @@ func ScopedBlockSpans(src []byte, filename, blockType string, scope Scope) ([]Sp
 	return spans, nil
 }
 
+// conditionAttr is the name of the attribute that holds a validation, check or
+// precondition expression.
+const conditionAttr = "condition"
+
 // conditionExprs returns the expression of every "condition" attribute at any
 // depth, ordered by offset.
 func conditionExprs(src []byte, filename string) ([]hclsyntax.Expression, error) {
 	var exprs []hclsyntax.Expression
 	err := walkFile(src, filename, func(at site) {
-		if attr, ok := at.body.Attributes["condition"]; ok {
+		if attr, ok := at.body.Attributes[conditionAttr]; ok {
 			exprs = append(exprs, attr.Expr)
 		}
 	})

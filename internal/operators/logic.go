@@ -1,6 +1,7 @@
 package operators
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -23,10 +24,13 @@ func logicSpecs() []Spec {
 		},
 		{
 			Name: "remove_depends_on", Group: GroupLogic, OnByDefault: true,
-			Build: func(Settings) domain.Operator { return AttributeRemoval{Attrs: []string{"depends_on"}} },
+			// On resource and output blocks it never changes a plan.
+			Build: func(Settings) domain.Operator {
+				return AttributeRemoval{Attrs: []string{"depends_on"}, Blocks: []string{"data", "module"}}
+			},
 		},
 		{
-			Name: "ignore_changes_removal", Group: GroupLogic, OnByDefault: true,
+			Name: "ignore_changes_removal", Group: GroupLogic,
 			Build: func(Settings) domain.Operator { return IgnoreChangesRemoval{} },
 		},
 	}
@@ -36,8 +40,7 @@ func logicSpecs() []Spec {
 const maxTernaryDescription = 60
 
 // expressionNodes returns every node of kind T found in the attributes that
-// keep returns true for, ordered by offset. Strings and comments are not
-// walked, but the interpolations of templates are.
+// keep returns true for, ordered by offset.
 func expressionNodes[T hclsyntax.Node](
 	src []byte, file string, keep func(*hclsyntax.Attribute) bool,
 ) ([]T, error) {
@@ -45,19 +48,13 @@ func expressionNodes[T hclsyntax.Node](
 	if err != nil {
 		return nil, err
 	}
-	var out []T
+	var exprs []hclsyntax.Expression
 	for _, a := range attrs {
 		if keep(a) {
-			_ = hclsyntax.VisitAll(a.Expr, func(n hclsyntax.Node) hcl.Diagnostics {
-				if v, ok := n.(T); ok {
-					out = append(out, v)
-				}
-				return nil
-			})
+			exprs = append(exprs, a.Expr)
 		}
 	}
-	sortByOffset(out, func(n T) int { return n.Range().Start.Byte })
-	return out, nil
+	return nodesIn[T](exprs), nil
 }
 
 // conditionText is the source of a ternary's condition on one line, cut to
@@ -70,8 +67,39 @@ func conditionText(src []byte, r hcl.Range) string {
 	return cond
 }
 
+// coveredByAnotherOperator tells whether swapping the results of the ternary
+// duplicates a mutant that another operator already makes. A condition that is
+// a ==, !=, <= or >= comparison is negated by the operator swap of core (inside
+// a condition attribute) or of expression_operator_swap (outside), and
+// swapping the branches is the same change. Inside a condition attribute, a
+// condition that is a negation is covered by remove_negation.
+func coveredByAnotherOperator(c *hclsyntax.ConditionalExpr, inConditionAttr bool) bool {
+	switch e := unparenthesized(c.Condition).(type) {
+	case *hclsyntax.BinaryOpExpr:
+		return slices.Contains(exactNegations, e.Op)
+	case *hclsyntax.UnaryOpExpr:
+		return inConditionAttr && e.Op == hclsyntax.OpLogicalNot
+	}
+	return false
+}
+
+// unparenthesized strips the parentheses around an expression.
+func unparenthesized(e hclsyntax.Expression) hclsyntax.Expression {
+	if p, ok := e.(*hclsyntax.ParenthesesExpr); ok {
+		return unparenthesized(p.Expression)
+	}
+	return e
+}
+
+// exactNegations are the comparisons whose swap is their logical negation.
+var exactNegations = []*hclsyntax.Operation{
+	hclsyntax.OpEqual, hclsyntax.OpNotEqual,
+	hclsyntax.OpLessThanOrEqual, hclsyntax.OpGreaterThanOrEqual,
+}
+
 // TernarySwap exchanges the two results of each conditional expression
-// (cond ? a : b becomes cond ? b : a), wherever it appears.
+// (cond ? a : b becomes cond ? b : a), wherever it appears, except where the
+// swap duplicates the mutant of another operator (see coveredByAnotherOperator).
 type TernarySwap struct{}
 
 // Mutate implements domain.Operator.
@@ -81,11 +109,20 @@ func (TernarySwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	if err != nil {
 		return nil, err
 	}
+	conds, err := conditionNodes[*hclsyntax.ConditionalExpr](src, file)
+	if err != nil {
+		return nil, err
+	}
+	// The files are parsed once per call above, so nodes are told apart by offset.
+	inCondition := map[int]bool{}
+	for _, c := range conds {
+		inCondition[c.Range().Start.Byte] = true
+	}
 	var out []domain.Mutant
 	for _, n := range nodes {
 		t, f := n.TrueResult.Range(), n.FalseResult.Range()
 		trueText, falseText := string(src[t.Start.Byte:t.End.Byte]), string(src[f.Start.Byte:f.End.Byte])
-		if trueText != falseText {
+		if trueText != falseText && !coveredByAnotherOperator(n, inCondition[n.Range().Start.Byte]) {
 			// The false result comes last in the source: its range is cut after
 			// the true one, whose offsets stay valid in the original text.
 			text := string(src[:t.Start.Byte]) + falseText + string(src[t.End.Byte:f.Start.Byte]) +
@@ -97,26 +134,26 @@ func (TernarySwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	return out, nil
 }
 
-// operatorSwap is the replacement of one binary operator.
-type operatorSwap struct {
-	token    hclsyntax.TokenType
-	from, to string
+// binaryTokens are the lexer tokens of the operators in binarySwaps.
+var binaryTokens = func() []hclsyntax.TokenType {
+	var kinds []hclsyntax.TokenType
+	for _, s := range binarySwaps {
+		kinds = append(kinds, s.token)
+	}
+	return kinds
+}()
+
+// binarySwapOf returns the swap of the operation, if it has one.
+func binarySwapOf(op *hclsyntax.Operation) (binarySwap, bool) {
+	i := slices.IndexFunc(binarySwaps, func(s binarySwap) bool { return s.op == op })
+	if i < 0 {
+		return binarySwap{}, false
+	}
+	return binarySwaps[i], true
 }
 
-// expressionSwaps are the swaps of compare_swap and boolean_swap, by operator.
-var expressionSwaps = map[*hclsyntax.Operation]operatorSwap{
-	hclsyntax.OpEqual:              {hclsyntax.TokenEqualOp, "==", "!="},
-	hclsyntax.OpNotEqual:           {hclsyntax.TokenNotEqual, "!=", "=="},
-	hclsyntax.OpLessThanOrEqual:    {hclsyntax.TokenLessThanEq, "<=", ">"},
-	hclsyntax.OpGreaterThanOrEqual: {hclsyntax.TokenGreaterThanEq, ">=", "<"},
-	hclsyntax.OpGreaterThan:        {hclsyntax.TokenGreaterThan, ">", ">="},
-	hclsyntax.OpLessThan:           {hclsyntax.TokenLessThan, "<", "<="},
-	hclsyntax.OpLogicalAnd:         {hclsyntax.TokenAnd, "&&", "||"},
-	hclsyntax.OpLogicalOr:          {hclsyntax.TokenOr, "||", "&&"},
-}
-
-// hit is a mutant with the offset of the edit that makes it.
-type hit struct {
+// offsetMutant is a mutant with the offset of the edit that makes it.
+type offsetMutant struct {
 	off int
 	m   domain.Mutant
 }
@@ -140,29 +177,25 @@ type ExpressionOperatorSwap struct{}
 // Mutate implements domain.Operator.
 func (ExpressionOperatorSwap) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	nodes, err := expressionNodes[*hclsyntax.BinaryOpExpr](src, file,
-		func(a *hclsyntax.Attribute) bool { return a.Name != "condition" })
+		func(a *hclsyntax.Attribute) bool { return a.Name != conditionAttr })
 	if err != nil {
 		return nil, err
 	}
-	var kinds []hclsyntax.TokenType
-	for _, s := range expressionSwaps {
-		kinds = append(kinds, s.token)
-	}
-	toks := lex(src, file, kinds...)
-	var hits []hit
+	toks := lex(src, file, binaryTokens...)
+	var hits []offsetMutant
 	for _, n := range nodes {
 		// Arithmetic and the like have no swap.
-		if sw, ok := expressionSwaps[n.Op]; ok {
+		if sw, ok := binarySwapOf(n.Op); ok {
 			from, to := n.LHS.Range().End.Byte, n.RHS.Range().Start.Byte
 			if t, found := operatorToken(toks, sw.token, from, to); found {
-				hits = append(hits, hit{t.Start, newMutant(src, file, t.Start,
+				hits = append(hits, offsetMutant{t.Start, newMutant(src, file, t.Start,
 					sw.from+" -> "+sw.to, splice(src, t.Start, t.End, sw.to))})
 			}
 		}
 	}
 	// Nested operators start at different places than their nodes do: order by
 	// the operator itself.
-	sortByOffset(hits, func(h hit) int { return h.off })
+	sortByOffset(hits, func(h offsetMutant) int { return h.off })
 	var out []domain.Mutant
 	for _, h := range hits {
 		out = append(out, h.m)
@@ -199,8 +232,8 @@ func (IgnoreChangesRemoval) Mutate(file string, src []byte) ([]domain.Mutant, er
 			start, end := elementRemovalRange(src, Span{r.Start.Byte, r.End.Byte})
 			text := splice(src, start, end, "")
 			if parses(text, file) {
-				name := strings.Join(strings.Fields(string(src[r.Start.Byte:r.End.Byte])), " ")
-				out = append(out, newMutant(src, file, r.Start.Byte, "ignore_changes remove "+name, text))
+				out = append(out, newMutant(src, file, r.Start.Byte,
+					"ignore_changes remove "+string(src[r.Start.Byte:r.End.Byte]), text))
 			}
 		}
 	}

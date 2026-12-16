@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+
 	"github.com/Endika/tfmutate/internal/domain"
 )
 
@@ -77,6 +79,47 @@ func (m multiOp) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 		out = append(out, ms...)
 	}
 	return out, nil
+}
+
+// binarySwap is the replacement of one binary operator of an expression: the
+// AST operation, its lexer token and the operator it becomes.
+type binarySwap struct {
+	op       *hclsyntax.Operation
+	token    hclsyntax.TokenType
+	from, to string
+}
+
+// compareSwaps and booleanSwaps are the pairs of compare_swap and boolean_swap,
+// in the order in which the operators run. binarySwaps is the single table both
+// the condition operators (as text swaps) and expression_operator_swap use.
+var (
+	compareSwaps = []binarySwap{
+		{hclsyntax.OpEqual, hclsyntax.TokenEqualOp, "==", "!="},
+		{hclsyntax.OpNotEqual, hclsyntax.TokenNotEqual, "!=", "=="},
+		{hclsyntax.OpLessThanOrEqual, hclsyntax.TokenLessThanEq, "<=", ">"},
+		{hclsyntax.OpGreaterThanOrEqual, hclsyntax.TokenGreaterThanEq, ">=", "<"},
+		{hclsyntax.OpGreaterThan, hclsyntax.TokenGreaterThan, ">", ">="},
+		{hclsyntax.OpLessThan, hclsyntax.TokenLessThan, "<", "<="},
+	}
+	booleanSwaps = []binarySwap{
+		{hclsyntax.OpLogicalAnd, hclsyntax.TokenAnd, "&&", "||"},
+		{hclsyntax.OpLogicalOr, hclsyntax.TokenOr, "||", "&&"},
+	}
+	binarySwaps = slices.Concat(compareSwaps, booleanSwaps)
+)
+
+// swapTokens turns the swaps into text swaps of the operator with a space on
+// each side, labelled "from -> to".
+func swapTokens(swaps []binarySwap) domain.Operator {
+	var ops multiOp
+	for _, p := range swaps {
+		ops = append(ops, TokenSwap{
+			Pattern:     regexp.MustCompile(regexp.QuoteMeta(" " + p.from + " ")),
+			Replacement: " " + p.to + " ",
+			Label:       p.from + " -> " + p.to,
+		})
+	}
+	return ops
 }
 
 func tokenSwaps(pairs ...[3]string) domain.Operator {

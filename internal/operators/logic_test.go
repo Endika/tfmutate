@@ -48,23 +48,67 @@ func TestTernarySwap(t *testing.T) {
 			t.Errorf("got %v", descriptions(ms))
 		}
 	})
-	t.Run("long conditions are cut and one line", func(t *testing.T) {
-		cond := strings.Repeat("var.abcdefghij &&\n  ", 6) + "var.z"
-		ms := mutate(t, operators.TernarySwap{}, "locals {\n  a = ("+cond+") ? 1 : 2\n}\n")
-		if len(ms) != 1 || strings.Contains(ms[0].Description, "\n") || !strings.HasSuffix(ms[0].Description, "...") ||
-			len(ms[0].Description) != len("ternary swap ")+60+3 {
-			t.Errorf("got %q", descriptions(ms))
+	t.Run("description is cut after 60 characters", func(t *testing.T) {
+		long := "(" + strings.Repeat("var.abcdefghi &&\n  ", 6) + "var.z)"
+		for _, tc := range []struct{ cond, want string }{
+			{"v" + strings.Repeat("a", 59), "v" + strings.Repeat("a", 59)},
+			{"v" + strings.Repeat("a", 60), "v" + strings.Repeat("a", 59) + "..."},
+			{long, strings.Join(strings.Fields(long), " ")[:60] + "..."},
+		} {
+			ms := mutate(t, operators.TernarySwap{}, "locals {\n  a = "+tc.cond+" ? 1 : 2\n}\n")
+			if len(ms) != 1 || ms[0].Description != "ternary swap "+tc.want || strings.Contains(ms[0].Description, "\n") {
+				t.Errorf("%q: got %q", tc.cond, descriptions(ms))
+			}
 		}
 	})
-	t.Run("description is cut after 60 characters", func(t *testing.T) {
-		for _, tc := range []struct {
-			n      int
-			suffix string
-		}{{60, ""}, {61, "..."}} {
-			cond := "v" + strings.Repeat("a", tc.n-1)
-			ms := mutate(t, operators.TernarySwap{}, "locals {\n  a = "+cond+" ? 1 : 2\n}\n")
-			if len(ms) != 1 || ms[0].Description != "ternary swap "+cond[:60]+tc.suffix {
-				t.Errorf("%d: got %q", tc.n, descriptions(ms))
+	t.Run("inside for expressions and dynamic blocks", func(t *testing.T) {
+		src := "locals {\n  a = [for x in var.l : x.a ? 1 : 2 if x.b]\n}\nresource \"r\" \"y\" {\n  dynamic \"d\" {\n    for_each = var.l\n    content {\n      k = d.value.on ? \"p\" : \"q\"\n    }\n  }\n}\n"
+		got := texts(t, operators.TernarySwap{}, src)
+		if len(got) != 2 || !strings.HasPrefix(got[0], "ternary swap x.a|") || !strings.Contains(got[0], "[for x in var.l : x.a ? 2 : 1 if x.b]") ||
+			!strings.HasPrefix(got[1], "ternary swap d.value.on|") || !strings.Contains(got[1], "k = d.value.on ? \"q\" : \"p\"") {
+			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("a comparison condition is left to its operator swap", func(t *testing.T) {
+		for _, cond := range []string{"v == null", "v != null", "v <= 1", "v >= 1", "(v == null)", "((v >= 1))"} {
+			outside := "locals {\n  a = " + cond + " ? 1 : 2\n}\n"
+			inside := "x {\n  condition = " + cond + " ? true : false\n}\n"
+			for _, src := range []string{outside, inside} {
+				if ms := mutate(t, operators.TernarySwap{}, src); len(ms) != 0 {
+					t.Errorf("%q: got %v", src, descriptions(ms))
+				}
+			}
+		}
+		// The same change comes from the operator swaps instead.
+		in := "x {\n  condition = v == null ? true : false\n}\n"
+		got := texts(t, coreOps()[1], in)
+		eqMutants(t, got, []string{"== -> !=|x {\n  condition = v != null ? true : false\n}\n"})
+		eqMutants(t, texts(t, operators.ExpressionOperatorSwap{}, "locals {\n  a = v == null ? 1 : 2\n}\n"),
+			[]string{"== -> !=|locals {\n  a = v != null ? 1 : 2\n}\n"})
+	})
+	t.Run("other conditions still mutate", func(t *testing.T) {
+		for _, src := range []string{
+			"locals {\n  a = v > 1 ? 1 : 2\n}\n",
+			"locals {\n  a = v < 1 ? 1 : 2\n}\n",
+			"locals {\n  a = var.enabled ? 1 : 0\n}\n",
+			"locals {\n  a = v && w ? 1 : 0\n}\n",
+			"locals {\n  a = !v ? 1 : 0\n}\n",
+			"x {\n  condition = v > 1 ? true : false\n}\n",
+			"x {\n  condition = var.enabled ? true : false\n}\n",
+			"x {\n  other = !v ? true : false\n  condition = true\n}\n",
+		} {
+			if ms := mutate(t, operators.TernarySwap{}, src); len(ms) != 1 {
+				t.Errorf("%q: got %v", src, descriptions(ms))
+			}
+		}
+	})
+	t.Run("a negated condition inside a condition attribute is left to remove_negation", func(t *testing.T) {
+		for _, src := range []string{
+			"x {\n  condition = !v ? true : false\n}\n",
+			"x {\n  condition = (!contains(l, v)) ? true : false\n}\n",
+		} {
+			if ms := mutate(t, operators.TernarySwap{}, src); len(ms) != 0 {
+				t.Errorf("%q: got %v", src, descriptions(ms))
 			}
 		}
 	})
@@ -169,13 +213,24 @@ func TestRemoveDependsOn(t *testing.T) {
 		t.Fatal("remove_depends_on is not in the catalog")
 	}
 	op := spec.Build(operators.Settings{})
-	src := "resource \"r\" \"x\" {\n  depends_on = [aws_s3_bucket.b]\n  name       = \"x\"\n}\n"
-	check(t, op, src, []want{
-		{"remove depends_on", "resource \"r\" \"x\" {\n  name       = \"x\"\n}\n", "depends_on = [aws_s3_bucket.b]", 2},
+	t.Run("data and module blocks", func(t *testing.T) {
+		src := "data \"d\" \"x\" {\n  depends_on = [aws_s3_bucket.b]\n  name       = \"x\"\n}\nmodule \"m\" {\n  source     = \"./m\"\n  depends_on = [module.n]\n}\n"
+		check(t, op, src, []want{
+			{"remove depends_on", "data \"d\" \"x\" {\n  name       = \"x\"\n}\nmodule \"m\" {\n  source     = \"./m\"\n  depends_on = [module.n]\n}\n", "depends_on = [aws_s3_bucket.b]", 2},
+			{"remove depends_on", "data \"d\" \"x\" {\n  depends_on = [aws_s3_bucket.b]\n  name       = \"x\"\n}\nmodule \"m\" {\n  source     = \"./m\"\n}\n", "depends_on = [module.n]", 7},
+		})
 	})
-	if ms := mutate(t, op, "resource \"r\" \"x\" {\n  name = \"x\"\n}\n"); len(ms) != 0 {
-		t.Errorf("without depends_on: %v", descriptions(ms))
-	}
+	t.Run("resource and output blocks never change a plan", func(t *testing.T) {
+		src := "resource \"r\" \"x\" {\n  depends_on = [a.b]\n}\noutput \"o\" {\n  value      = 1\n  depends_on = [a.b]\n}\n"
+		if ms := mutate(t, op, src); len(ms) != 0 {
+			t.Errorf("got %v", descriptions(ms))
+		}
+	})
+	t.Run("depends_on absent", func(t *testing.T) {
+		if ms := mutate(t, op, "module \"m\" {\n  source = \"./m\"\n}\n"); len(ms) != 0 {
+			t.Errorf("got %v", descriptions(ms))
+		}
+	})
 }
 
 func TestLogicGroup(t *testing.T) {
@@ -183,8 +238,8 @@ func TestLogicGroup(t *testing.T) {
 	for _, s := range operators.Catalog() {
 		if s.Group == operators.GroupLogic {
 			names = append(names, s.Name)
-			if !s.OnByDefault {
-				t.Errorf("%s is not on by default inside logic", s.Name)
+			if s.OnByDefault != (s.Name != "ignore_changes_removal") {
+				t.Errorf("%s: OnByDefault is %v", s.Name, s.OnByDefault)
 			}
 		}
 	}
