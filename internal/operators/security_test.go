@@ -56,6 +56,10 @@ func TestSecurityFlip(t *testing.T) {
 		src := "r \"a\" \"b\" {\n  encrypted     = var.encrypted\n  force_destroy = !true\n  sensitive     = \"true\"\n  other         = true\n}\n"
 		check(t, flip, src, nil)
 	})
+	t.Run("a non literal does not stop later flips", func(t *testing.T) {
+		src := "r \"a\" \"b\" {\n  encrypted     = var.encrypted\n  force_destroy = true\n}\n"
+		check(t, flip, src, []want{{"flip force_destroy", "r \"a\" \"b\" {\n  encrypted     = var.encrypted\n  force_destroy = false\n}\n", "force_destroy = true", 3}})
+	})
 }
 
 func TestAttributeRemoval(t *testing.T) {

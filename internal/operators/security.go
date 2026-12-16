@@ -62,15 +62,13 @@ func (o SecurityFlip) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 	}
 	var out []domain.Mutant
 	for _, a := range attrs {
-		lit, ok := a.Expr.(*hclsyntax.LiteralValueExpr)
-		if !ok || !slices.Contains(o.Attrs, a.Name) || lit.Val.Type() != cty.Bool {
+		if !slices.Contains(o.Attrs, a.Name) {
 			continue
 		}
-		repl := "true"
-		if lit.Val.True() {
-			repl = "false"
+		r, repl, ok := boolFlip(a.Expr)
+		if !ok {
+			continue
 		}
-		r := lit.Range()
 		label := o.Label
 		if label == "" {
 			label = "flip " + a.Name
@@ -78,6 +76,19 @@ func (o SecurityFlip) Mutate(file string, src []byte) ([]domain.Mutant, error) {
 		out = append(out, attrMutant(file, src, a, label, splice(src, r.Start.Byte, r.End.Byte, repl)))
 	}
 	return out, nil
+}
+
+// boolFlip returns the range of a literal true or false expression and the
+// opposite literal; ok is false for any other expression.
+func boolFlip(e hclsyntax.Expression) (r hcl.Range, repl string, ok bool) {
+	lit, isLit := e.(*hclsyntax.LiteralValueExpr)
+	if !isLit || lit.Val.Type() != cty.Bool {
+		return r, "", false
+	}
+	if lit.Val.True() {
+		return lit.Range(), "false", true
+	}
+	return lit.Range(), "true", true
 }
 
 // AttributeRemoval removes each listed attribute, one at a time.
@@ -111,8 +122,9 @@ func attributeLineRange(src []byte, a *hclsyntax.Attribute) (start, end int) {
 // ValueSwap replaces, for each swap in order, the string literal From of the
 // attribute Attr with To, and also From under a literal key Attr of an object
 // inside an attribute (jsonencode({ Effect = "Deny" })). Objects are not
-// searched in variable blocks (their defaults belong to flip_variable_default)
-// nor in tags and tags_all. The description reads "Attr From -> To".
+// searched in variable blocks (flip_variable_default only covers booleans, so
+// string defaults are left alone) nor in tags and tags_all. The description
+// reads "Attr From -> To".
 type ValueSwap struct{ Swaps []Swap }
 
 // swapSite is a place where a swap may apply: an attribute or an object key.

@@ -1,10 +1,10 @@
 package operators_test
 
 import (
-	"github.com/Endika/tfmutate/internal/domain"
 	"strings"
 	"testing"
 
+	"github.com/Endika/tfmutate/internal/domain"
 	"github.com/Endika/tfmutate/internal/operators"
 )
 
@@ -124,16 +124,24 @@ func TestContractRemoveOptionalDefaultNested(t *testing.T) {
 }
 
 func TestContractRemoveOptionalDefaultMultilineAndTrailingComma(t *testing.T) {
-	src := "variable \"a\" {\n  type = list(optional(\n    object({\n      x = string\n    }),\n    {},\n  ))\n}\n\nvariable \"b\" {\n  type = object({\n    k = optional(string, \"d\",),\n  })\n}\n"
+	src := "variable \"a\" {\n  type = object({\n    a = optional(\n      object({\n        x = string\n      }),\n      {},\n    ),\n  })\n}\n\nvariable \"b\" {\n  type = object({\n    k = optional(string, \"d\",),\n  })\n}\n"
 	ms := mutate(t, operators.OptionalDefaultRemoval{}, src)
 	assertParse(t, ms)
-	eqMutants(t, descriptions(ms), []string{"remove optional default of \"object({ x = string })\"", `remove optional default of "k"`})
-	if want := "variable \"a\" {\n  type = list(optional(\n    object({\n      x = string\n    })\n  ))\n}\n"; !strings.HasPrefix(ms[0].MutatedText, want) {
+	eqMutants(t, descriptions(ms), []string{`remove optional default of "a"`, `remove optional default of "k"`})
+	if want := "    a = optional(\n      object({\n        x = string\n      })\n    ),\n"; !strings.Contains(ms[0].MutatedText, want) {
 		t.Errorf("multiline %q", ms[0].MutatedText)
 	}
 	if !strings.Contains(ms[1].MutatedText, "k = optional(string),\n") {
 		t.Errorf("trailing comma %q", ms[1].MutatedText)
 	}
+}
+
+func TestContractRemoveOptionalDefaultDescribedByTypeText(t *testing.T) {
+	// Outside an object attribute there is no key: the text of T identifies the site.
+	src := "variable \"a\" {\n  type = optional(object({\n    x = string\n  }), {})\n}\n"
+	ms := mutate(t, operators.OptionalDefaultRemoval{}, src)
+	assertParse(t, ms)
+	eqMutants(t, descriptions(ms), []string{`remove optional default of "object({ x = string })"`})
 }
 
 func TestContractRemoveOptionalDefaultSkips(t *testing.T) {
