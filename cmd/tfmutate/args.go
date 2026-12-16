@@ -52,7 +52,8 @@ Mutation testing for Terraform modules: applies small changes (mutants) to the
 .tf files and checks that ` + "`terraform test`" + ` detects every one. Operators come in
 groups, selected with --operators:
 
-  core      validations/preconditions: removal and changes to condition operators
+  core      validations/preconditions: removal and changes to condition operators,
+            numbers, contains lists and regexes
   security  security attribute flips, KMS key removal, sse_algorithm swap
   tags      tag-map elements and prefixed tag keys; prefixes are detected from the
             module or set with tag_prefixes

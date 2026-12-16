@@ -1,3 +1,4 @@
 # Declared equivalent mutants: module | file | mutant | source line  # reason
 basic | main.tf | remove validation | condition     = length(var.name) > 0  # subsumed by the minimum-length validation above it
 basic | main.tf | > -> >= | condition     = length(var.name) > 0  # length is never negative, and the minimum-length validation already rejects the empty string
+basic | main.tf | number 0 -> 1 | condition     = length(var.name) > 0  # the minimum-length validation above already rejects names of fewer than 3 characters, so > 1 never changes an outcome

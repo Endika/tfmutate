@@ -44,7 +44,7 @@ func TestExampleEndToEndPasses(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit %d, want 0; stdout:\n%s", exit, out)
 	}
-	want := "basic: 8/10 mutants killed, 2 declared equivalent\n"
+	want := "basic: 16/19 mutants killed, 3 declared equivalent\n"
 	if out != want {
 		t.Errorf("stdout %q, want %q", out, want)
 	}
@@ -55,9 +55,10 @@ func TestExampleEndToEndSurvivorsFailWithoutEquivalents(t *testing.T) {
 	if exit != 1 {
 		t.Fatalf("exit %d, want 1; stdout:\n%s", exit, out)
 	}
-	want := "basic: 8/10 mutants killed, 0 declared equivalent\n" +
+	want := "basic: 16/19 mutants killed, 0 declared equivalent\n" +
 		"  SURVIVED    main.tf:14  remove validation\n" +
-		"  SURVIVED    main.tf:15  > -> >=\n"
+		"  SURVIVED    main.tf:15  > -> >=\n" +
+		"  SURVIVED    main.tf:15  number 0 -> 1\n"
 	if out != want {
 		t.Errorf("stdout %q, want %q", out, want)
 	}

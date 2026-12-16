@@ -32,7 +32,7 @@ no providers:
 
 ```sh
 tfmutate examples/basic
-# basic: 8/10 mutants killed, 2 declared equivalent
+# basic: 16/19 mutants killed, 3 declared equivalent
 ```
 
 ## In CI
@@ -58,7 +58,7 @@ Pick groups with `--operators` (default `core`; `all` for every group):
 
 | Group | Mutations |
 |-------|-----------|
-| `core` | `validation` and `precondition` blocks: removed, their comparison, logical and `contains` operators changed, regex length bounds shifted |
+| `core` | `validation` and `precondition` blocks: removed, their comparison, logical, `contains`, `startswith`/`endswith` and `anytrue`/`alltrue` operators changed, numbers compared against shifted by one, elements dropped from `contains([...], x)`, regex bounds, anchors and `+` loosened |
 | `security` | security-related booleans flipped, KMS keys removed, `sse_algorithm` swapped |
 | `tags` | tag-map entries and prefixed tag keys removed |
 | `contract` | `postcondition`, `check` and `assert` blocks removed; `nullable` flipped |

@@ -6,6 +6,14 @@ run "valid_defaults" {
   command = plan
 }
 
+run "name_at_minimum_length" {
+  command = plan
+
+  variables {
+    name = "abc"
+  }
+}
+
 run "name_too_short" {
   command = plan
 
@@ -26,6 +34,14 @@ run "replicas_zero" {
   expect_failures = [var.replicas]
 }
 
+run "replicas_at_maximum" {
+  command = plan
+
+  variables {
+    replicas = 10
+  }
+}
+
 run "replicas_too_many" {
   command = plan
 
@@ -34,6 +50,14 @@ run "replicas_too_many" {
   }
 
   expect_failures = [var.replicas]
+}
+
+run "environment_prod" {
+  command = plan
+
+  variables {
+    environment = "prod"
+  }
 }
 
 run "environment_unknown" {

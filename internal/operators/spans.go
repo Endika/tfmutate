@@ -131,20 +131,34 @@ func ScopedBlockSpans(src []byte, filename, blockType string, scope Scope) ([]Sp
 	return spans, nil
 }
 
-// ConditionSpans returns the expression of every "condition" attribute at any
+// conditionExprs returns the expression of every "condition" attribute at any
 // depth, ordered by offset.
-func ConditionSpans(src []byte, filename string) ([]Span, error) {
-	var spans []Span
+func conditionExprs(src []byte, filename string) ([]hclsyntax.Expression, error) {
+	var exprs []hclsyntax.Expression
 	err := walkFile(src, filename, func(at site) {
 		if attr, ok := at.body.Attributes["condition"]; ok {
-			r := attr.Expr.Range()
-			spans = append(spans, Span{r.Start.Byte, r.End.Byte})
+			exprs = append(exprs, attr.Expr)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
-	sortByOffset(spans, spanStart)
+	sortByOffset(exprs, func(e hclsyntax.Expression) int { return e.Range().Start.Byte })
+	return exprs, nil
+}
+
+// ConditionSpans returns the span of every "condition" expression at any
+// depth, ordered by offset.
+func ConditionSpans(src []byte, filename string) ([]Span, error) {
+	exprs, err := conditionExprs(src, filename)
+	if err != nil {
+		return nil, err
+	}
+	var spans []Span
+	for _, e := range exprs {
+		r := e.Range()
+		spans = append(spans, Span{r.Start.Byte, r.End.Byte})
+	}
 	return spans, nil
 }
 
