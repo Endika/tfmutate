@@ -313,10 +313,11 @@ func TestGitLab(t *testing.T) {
 	s, to := issues[0], issues[1]
 	if s.CheckName != "tfmutate.surviving-mutant" || s.Severity != "major" ||
 		s.Location.Path != "infra/m/a.tf" || s.Location.Lines.Begin != 7 ||
-		!strings.Contains(s.Description, nasty) {
+		s.Description != "Surviving mutant: "+nasty {
 		t.Errorf("survivor %+v", s)
 	}
-	if to.CheckName != "tfmutate.timeout" || to.Severity != "minor" || to.Location.Lines.Begin != 3 {
+	if to.CheckName != "tfmutate.timeout" || to.Severity != "minor" || to.Location.Lines.Begin != 3 ||
+		!strings.HasPrefix(to.Description, "Mutant timed out: ") {
 		t.Errorf("timeout %+v", to)
 	}
 	if len(s.Fingerprint) != 64 || s.Fingerprint == to.Fingerprint {

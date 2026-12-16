@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/report"
 )
 
 func TestParseArgsReports(t *testing.T) {
@@ -118,4 +120,35 @@ func TestReportModuleMakesTheModuleRelativeToTheWorkingDirectory(t *testing.T) {
 			t.Errorf("%q: got %+v, want dir %q", arg, got, want)
 		}
 	}
+}
+
+func TestWriteReportsWritesEveryStdoutReportAndTheFilesAfterThem(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "r.json")
+	specs := []reportSpec{{"github", stdoutPath}, {"markdown", stdoutPath}, {"json", file}}
+	var out strings.Builder
+	if err := writeReports(specs, sampleModules(), report.Options{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "::error ") || !strings.Contains(out.String(), "## tfmutate: m") {
+		t.Errorf("stdout %q", out.String())
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Error(err)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
+
+func TestWriteReportsFailsWhenStdoutFails(t *testing.T) {
+	specs := []reportSpec{{"github", stdoutPath}}
+	if err := writeReports(specs, sampleModules(), report.Options{}, failingWriter{}); err == nil {
+		t.Fatal("expected the stdout error")
+	}
+}
+
+func sampleModules() []report.Module {
+	survivor := domain.Outcome{Mutant: domain.Mutant{File: "main.tf", Line: 3, Description: "remove validation"}}
+	return []report.Module{{Report: domain.Report{Module: "m", Outcomes: []domain.Outcome{survivor}}, Dir: "m"}}
 }
