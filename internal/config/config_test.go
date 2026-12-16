@@ -126,7 +126,7 @@ func TestLoadErrorsNameFileAndLine(t *testing.T) {
 		"unknown block":    {"\nfoo {}\n", ":2", "foo"},
 		"block no label":   {"\noperator {}\n", ":2", "one label"},
 		"block two labels": {"\noperator \"flip_bool\" \"x\" {}\n", ":2", "one label"},
-		"unknown operator": {"\noperator \"nope\" {}\n", ":2", "flip_bool, remove_kms"},
+		"unknown operator": {"\noperator \"nope\" {}\n", ":2", "flip_bool, flip_bool_extended, remove_kms"},
 		"unknown attribute": {"operator \"flip_bool\" {\n  enabled = true\n  bogus = 1\n}\n", ":3",
 			"valid: enabled, attributes, attributes_extra"},
 		"list not supported":       {"operator \"flip_bool\" {\n  functions = [\"x\"]\n}\n", ":2", "valid: enabled, attributes"},

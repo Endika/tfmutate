@@ -88,6 +88,9 @@ resource "t" "x" {
   encrypted = true
   kms_key_id = "k"
   sse_algorithm = "aws:kms"
+  multi_az = false
+  effect = "Deny"
+  cidr_blocks = ["10.0.0.0/8"]
 }
 `
 	core := []operators.Group{operators.GroupCore}
@@ -103,6 +106,17 @@ resource "t" "x" {
 			name: "group default runs its default operators", groups: sec,
 			want:   []string{"flip encrypted", "remove kms_key_id", "sse_algorithm aws:kms -> AES256"},
 			absent: []string{"remove validation"},
+		},
+		{
+			name: "a selected group leaves its opt-in operators out", groups: sec,
+			want:   []string{"flip encrypted"},
+			absent: []string{"flip multi_az", "effect Deny -> Allow", "cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0"},
+		},
+		{
+			name: "enabled true runs an opt-in operator even when its group is not selected", groups: core,
+			overrides: map[string]operators.Override{"open_cidr": {Enabled: ptr(true)}},
+			want:      []string{"remove validation", "cidr_blocks 10.0.0.0/8 -> 0.0.0.0/0"},
+			absent:    []string{"effect Deny -> Allow"},
 		},
 		{
 			name: "enabled true runs an operator outside the selected groups", groups: core,
