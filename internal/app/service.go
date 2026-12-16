@@ -40,12 +40,9 @@ type Service struct {
 
 // Options tunes a run. Jobs below 1 means one worker.
 type Options struct {
-	Since string
-	Files []string // module-relative .tf names; empty means every file
-	Jobs  int
-	// Matrix is part of the cache key. It must match the runner factory's
-	// isolation setting: the cache cannot tell them apart.
-	Matrix     bool
+	Since      string
+	Files      []string // module-relative .tf names; empty means every file
+	Jobs       int
 	OnProgress func(o domain.Outcome, done, total int)
 	// OnWarning receives non-fatal problems: the first verdict that could not be
 	// cached (later failures of the same run are not repeated). It may be called
@@ -239,7 +236,7 @@ func (s Service) lookup(ctx context.Context, module string, mutants []domain.Mut
 	// The module is read now and copied by Create later: an edit in between
 	// would be stored under the old key. The window is a few milliseconds.
 	cc := domain.CacheContext{
-		ModuleFingerprint: fingerprint, ToolVersion: version, Matrix: opts.Matrix,
+		ModuleFingerprint: fingerprint, ToolVersion: version, Matrix: s.Runners.Isolated(),
 	}
 	keys = make([]string, len(mutants))
 	for i, m := range mutants {

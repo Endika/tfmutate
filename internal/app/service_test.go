@@ -59,6 +59,7 @@ type fakeRunners struct {
 	baseline  domain.TestRunResult
 	runErr    error
 	createErr error
+	isolated  bool
 	made      []*fakeRunner
 	// setup customises the runner created for a worker.
 	setup func(worker int, r *fakeRunner)
@@ -69,6 +70,8 @@ type fakeRunners struct {
 func newRunners() *fakeRunners {
 	return &fakeRunners{baseline: domain.TestRunResult{Passed: true}}
 }
+
+func (f *fakeRunners) Isolated() bool { return f.isolated }
 
 func (f *fakeRunners) Create(_ context.Context, _ string, worker int) (domain.TestRunner, error) {
 	f.mu.Lock()
@@ -707,6 +710,8 @@ func (f *timeoutRunners) Create(ctx context.Context, m string, w int) (domain.Te
 	return timeoutRunner{r}, err
 }
 
+func (f *timeoutRunners) Isolated() bool { return f.inner.Isolated() }
+
 type timeoutRunner struct{ domain.TestRunner }
 
 func (r timeoutRunner) Run(ctx context.Context, rep *domain.Replacement) (domain.TestRunResult, error) {
@@ -752,8 +757,12 @@ func TestCacheKeyDependsOnMatrixModeFingerprintAndVersion(t *testing.T) {
 	if c := run(base, app.Options{}); len(c.puts) != 0 {
 		t.Errorf("same context should hit: %v", c.puts)
 	}
-	if c := run(base, app.Options{Matrix: true}); len(c.puts) != 3 {
-		t.Errorf("matrix mode must not reuse verdicts: %v", c.puts)
+	isolated := newRunners()
+	isolated.isolated = true
+	matrix := base
+	matrix.Runners = isolated
+	if c := run(matrix, app.Options{}); len(c.puts) != 3 {
+		t.Errorf("an isolated run must not reuse verdicts: %v", c.puts)
 	}
 	other := base
 	other.ModuleFingerprinter = fakeFingerprint{fp: "changed test"}
@@ -880,6 +889,8 @@ func (f invalidRunners) Create(ctx context.Context, m string, w int) (domain.Tes
 	r, err := f.inner.Create(ctx, m, w)
 	return invalidRunner{r, f.text}, err
 }
+
+func (f invalidRunners) Isolated() bool { return f.inner.Isolated() }
 
 type invalidRunner struct {
 	domain.TestRunner

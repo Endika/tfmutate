@@ -71,6 +71,9 @@ func (f *RunnerFactory) Create(ctx context.Context, module string,
 	}, nil
 }
 
+// Isolated reports whether every test runs in its own file.
+func (f *RunnerFactory) Isolated() bool { return f.Isolate }
+
 // ensureTemplate builds the template once per module; a failed build is not
 // remembered, so a later call retries.
 func (f *RunnerFactory) ensureTemplate(ctx context.Context, abs string) (string, error) {

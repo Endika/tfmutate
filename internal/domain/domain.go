@@ -260,6 +260,9 @@ type TestRunner interface {
 // RunnerFactory creates independent runners so mutants can run in parallel.
 type RunnerFactory interface {
 	Create(ctx context.Context, module string, worker int) (TestRunner, error)
+	// Isolated reports whether every test runs in its own file; verdicts
+	// cached under one mode must not be reused under the other.
+	Isolated() bool
 }
 
 // ChangeDetector reports the lines changed since a reference; all is true when
