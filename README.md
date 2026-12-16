@@ -147,17 +147,10 @@ List them in a file, one per line, with the reason after `  # `:
 basic | main.tf | > -> >= | condition     = length(var.name) > 0  # length is never negative
 ```
 
-Write the fields separated by ` | ` (with spaces); it is the recommended
-format. Entries without spaces around the first `|`
-(`basic|main.tf|> -> >=|condition = ...`) are cut at each of the first three
-`|`, as in earlier versions, and cannot declare `||` mutants such as
-`|| -> &&`. A mutant description never holds a `|` other than `||` (a single
-`|` of the code is shown as `/`). Two mutants on the same line with the same
+Separate the fields with ` | ` (a space on each side). A mutant description
+never holds a `|` other than `||` (a single `|` of the code is shown as `/`),
+so `|| -> &&` can be declared too. Two mutants on the same line with the same
 description are told apart by a suffix: `&& -> || #2`.
-
-If you upgrade from an earlier version: repeated mutants on one line are now
-numbered (`&& -> || #2`), so an entry that used to cover all of them covers
-only the first; add entries for the others.
 
 Pass it with `--equivalents FILE`. Declared equivalents are counted but not
 listed as survivors.
@@ -246,10 +239,6 @@ them): expressions, variables and function calls are rejected. The file is
 limited to 1 MiB. An unknown operator, an unknown attribute, a list the
 operator does not have, a malformed `swaps` or a duplicated block is a config
 error (exit `2`) that names the file and line and lists the valid names.
-
-`security_attributes_extra = [...]` is deprecated. It still works and warns on
-stderr (unless `-q`); use `operator "flip_bool" { attributes_extra = [...] }`
-instead. If both are given, the lists are added up.
 
 #### Listing operators
 
