@@ -32,10 +32,15 @@ type Service struct {
 	ReadFiles   func(module string) (map[string][]byte, error)
 	ListTests   func(module string) ([]string, error)
 
-	// Cache ports; a nil VerdictCache disables the cache.
-	VerdictCache        domain.VerdictCache
-	ModuleFingerprinter domain.ModuleFingerprinter
-	ToolVersioner       domain.ToolVersioner
+	// Cache is nil when the verdict cache is disabled.
+	Cache *Cache
+}
+
+// Cache groups the ports that make a verdict reusable across runs.
+type Cache struct {
+	Verdicts      domain.VerdictCache
+	Fingerprinter domain.ModuleFingerprinter
+	Versioner     domain.ToolVersioner
 }
 
 // Options tunes a run. Jobs below 1 means one worker.
@@ -187,7 +192,7 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 				if keys != nil && !outcomes[i].TimedOut {
 					o := outcomes[i]
 					v := domain.Verdict{Killed: o.Killed, Invalid: o.Invalid, KilledBy: o.KilledBy}
-					if err := s.VerdictCache.Put(keys[i], v); err != nil && opts.OnWarning != nil {
+					if err := s.Cache.Verdicts.Put(keys[i], v); err != nil && opts.OnWarning != nil {
 						warnOnce.Do(func() {
 							opts.OnWarning(fmt.Errorf("cache: %s: %w", mutants[i].Location(), err))
 						})
@@ -215,18 +220,18 @@ func (s Service) Run(ctx context.Context, module string, opts Options) (domain.R
 // mutant (nil when the cache is disabled).
 func (s Service) lookup(ctx context.Context, module string, mutants []domain.Mutant,
 	outcomes []domain.Outcome, p *progress) (keys []string, pending []int, err error) {
-	if s.VerdictCache == nil {
+	if s.Cache == nil {
 		pending = make([]int, len(mutants))
 		for i := range pending {
 			pending[i] = i
 		}
 		return nil, pending, nil
 	}
-	fingerprint, err := s.ModuleFingerprinter.Fingerprint(module)
+	fingerprint, err := s.Cache.Fingerprinter.Fingerprint(module)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: fingerprint: %w", filepath.Base(module), err)
 	}
-	version, err := s.ToolVersioner.Version(ctx)
+	version, err := s.Cache.Versioner.Version(ctx)
 	if err != nil {
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, nil, cerr
@@ -241,7 +246,7 @@ func (s Service) lookup(ctx context.Context, module string, mutants []domain.Mut
 	keys = make([]string, len(mutants))
 	for i, m := range mutants {
 		keys[i] = domain.CacheKey(cc, m)
-		v, ok := s.VerdictCache.Get(keys[i])
+		v, ok := s.Cache.Verdicts.Get(keys[i])
 		if !ok {
 			pending = append(pending, i)
 			continue

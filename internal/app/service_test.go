@@ -562,9 +562,9 @@ func (f fakeVersion) Version(context.Context) (string, error) {
 }
 
 func cached(s app.Service, c domain.VerdictCache) app.Service {
-	s.VerdictCache = c
-	s.ModuleFingerprinter = fakeFingerprint{fp: "fp"}
-	s.ToolVersioner = fakeVersion{v: "1.9"}
+	s.Cache = &app.Cache{
+		Verdicts: c, Fingerprinter: fakeFingerprint{fp: "fp"}, Versioner: fakeVersion{v: "1.9"},
+	}
 	return s
 }
 
@@ -747,7 +747,9 @@ func TestCacheKeyDependsOnMatrixModeFingerprintAndVersion(t *testing.T) {
 		c.data[keyOf(ms[0], false)] = domain.Verdict{Killed: true}
 		c.data[keyOf(ms[1], false)] = domain.Verdict{Killed: true}
 		c.data[keyOf(ms[2], false)] = domain.Verdict{Killed: true}
-		s.VerdictCache = c
+		cache := *s.Cache
+		cache.Verdicts = c
+		s.Cache = &cache
 		if _, err := s.Run(context.Background(), "mod", opts); err != nil {
 			t.Fatal(err)
 		}
@@ -765,37 +767,30 @@ func TestCacheKeyDependsOnMatrixModeFingerprintAndVersion(t *testing.T) {
 		t.Errorf("an isolated run must not reuse verdicts: %v", c.puts)
 	}
 	other := base
-	other.ModuleFingerprinter = fakeFingerprint{fp: "changed test"}
+	fingerprinted := *base.Cache
+	fingerprinted.Fingerprinter = fakeFingerprint{fp: "changed test"}
+	other.Cache = &fingerprinted
 	if c := run(other, app.Options{}); len(c.puts) != 3 {
 		t.Errorf("a changed module must not reuse verdicts: %v", c.puts)
 	}
 	other = base
-	other.ToolVersioner = fakeVersion{v: "1.10"}
+	versioned := *base.Cache
+	versioned.Versioner = fakeVersion{v: "1.10"}
+	other.Cache = &versioned
 	if c := run(other, app.Options{}); len(c.puts) != 3 {
 		t.Errorf("a new terraform must not reuse verdicts: %v", c.puts)
-	}
-}
-
-func TestCacheDisabledNeverTouchesFingerprintOrVersion(t *testing.T) {
-	calls := 0
-	s := svc(hcl, newRunners(), fakeChanges{})
-	s.ModuleFingerprinter = fakeFingerprint{err: errors.New("must not be called")}
-	s.ToolVersioner = fakeVersion{err: errors.New("must not be called"), calls: &calls}
-	rep, err := s.Run(context.Background(), "mod", app.Options{})
-	if err != nil || len(rep.Cached()) != 0 || calls != 0 {
-		t.Fatalf("%v calls %d", err, calls)
 	}
 }
 
 func TestCacheVersionOnlyComputedWhenThereAreMutants(t *testing.T) {
 	calls := 0
 	s := cached(svc("# no conditions here\n", newRunners(), fakeChanges{}), newMemCache())
-	s.ToolVersioner = fakeVersion{v: "1", calls: &calls}
+	s.Cache.Versioner = fakeVersion{v: "1", calls: &calls}
 	if _, err := s.Run(context.Background(), "mod", app.Options{}); err != nil || calls != 0 {
 		t.Fatalf("%v calls %d", err, calls)
 	}
 	s = cached(svc(hcl, newRunners(), fakeChanges{}), newMemCache())
-	s.ToolVersioner = fakeVersion{v: "1", calls: &calls}
+	s.Cache.Versioner = fakeVersion{v: "1", calls: &calls}
 	if _, err := s.Run(context.Background(), "mod", app.Options{}); err != nil || calls != 1 {
 		t.Fatalf("%v calls %d", err, calls)
 	}
@@ -805,12 +800,12 @@ func TestCacheFingerprintAndVersionErrorsAreReturnedBeforeAnyWork(t *testing.T) 
 	boom := errors.New("boom")
 	r := newRunners()
 	s := cached(svc(hcl, r, fakeChanges{}), newMemCache())
-	s.ModuleFingerprinter = fakeFingerprint{err: boom}
+	s.Cache.Fingerprinter = fakeFingerprint{err: boom}
 	if _, err := s.Run(context.Background(), "mod", app.Options{}); !errors.Is(err, boom) || !strings.Contains(err.Error(), "mod") {
 		t.Errorf("fingerprint: %v", err)
 	}
 	s = cached(svc(hcl, r, fakeChanges{}), newMemCache())
-	s.ToolVersioner = fakeVersion{err: boom}
+	s.Cache.Versioner = fakeVersion{err: boom}
 	if _, err := s.Run(context.Background(), "mod", app.Options{}); !errors.Is(err, boom) || !strings.Contains(err.Error(), "terraform version") {
 		t.Errorf("version: %v", err)
 	}
@@ -822,7 +817,7 @@ func TestCacheFingerprintAndVersionErrorsAreReturnedBeforeAnyWork(t *testing.T) 
 func TestCacheVersionErrorUnderCancellationReturnsCtxErr(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := cached(svc(hcl, newRunners(), fakeChanges{}), newMemCache())
-	s.ToolVersioner = cancellingVersion{cancel}
+	s.Cache.Versioner = cancellingVersion{cancel}
 	if _, err := s.Run(ctx, "mod", app.Options{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
