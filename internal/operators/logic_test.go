@@ -83,7 +83,7 @@ func TestTernarySwap(t *testing.T) {
 		in := "x {\n  condition = v == null ? true : false\n}\n"
 		got := texts(t, coreOps()[1], in)
 		eqMutants(t, got, []string{"== -> !=|x {\n  condition = v != null ? true : false\n}\n"})
-		eqMutants(t, texts(t, operators.ExpressionOperatorSwap{}, "locals {\n  a = v == null ? 1 : 2\n}\n"),
+		eqMutants(t, texts(t, specOp(t, "expression_operator_swap"), "locals {\n  a = v == null ? 1 : 2\n}\n"),
 			[]string{"== -> !=|locals {\n  a = v != null ? 1 : 2\n}\n"})
 	})
 	t.Run("other conditions still mutate", func(t *testing.T) {
@@ -118,8 +118,8 @@ func TestTernarySwap(t *testing.T) {
 	})
 }
 
-func TestExpressionOperatorSwap(t *testing.T) {
-	op := operators.ExpressionOperatorSwap{}
+func TestBinaryOperatorSwapOutsideConditions(t *testing.T) {
+	op := specOp(t, "expression_operator_swap")
 	t.Run("every comparison and boolean operator", func(t *testing.T) {
 		src := "locals {\n  a = x == 1 && y != 2\n  b = x <= 1 || y >= 2\n  c = x > 1\n  d = x < 1\n}\n"
 		got := texts(t, op, src)
@@ -254,4 +254,48 @@ func TestLogicGroup(t *testing.T) {
 		len(coreOps()) {
 		t.Error("core changed")
 	}
+}
+
+func TestConditionOperatorsOnTheAST(t *testing.T) {
+	wrap := func(cond string) string {
+		return "variable \"a\" {\n  validation {\n    condition = " + cond + "\n    error_message = \"x\"\n  }\n}\n"
+	}
+	for _, c := range []struct{ name, op, from, to, want string }{
+		{"tight equality", "compare_swap", "a==b", "== -> !=", "a!=b"},
+		{"tight greater or equal", "compare_swap", "a>=b", ">= -> <", "a<b"},
+		{"tight and", "boolean_swap", "x&&y", "&& -> ||", "x||y"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := texts(t, specOp(t, c.op), wrap(c.from))
+			eqMutants(t, got, []string{c.to + "|" + wrap(c.want)})
+		})
+	}
+	t.Run("strings and comments inside a condition", func(t *testing.T) {
+		src := wrap("\"x == y\" == v # a == b")
+		got := texts(t, specOp(t, "compare_swap"), src)
+		eqMutants(t, got, []string{"== -> !=|" + wrap("\"x == y\" != v # a == b")})
+	})
+	t.Run("interpolation inside a condition", func(t *testing.T) {
+		got := texts(t, specOp(t, "compare_swap"), wrap("\"${a==b}\" == c"))
+		eqMutants(t, got, []string{
+			"== -> !=|" + wrap("\"${a!=b}\" == c"),
+			"== -> !=|" + wrap("\"${a==b}\" != c"),
+		})
+	})
+	t.Run("outside a condition only expression_operator_swap acts", func(t *testing.T) {
+		src := "locals {\n  a = x==1 && y\n}\n"
+		for _, name := range []string{"compare_swap", "boolean_swap"} {
+			if ms := mutate(t, specOp(t, name), src); len(ms) != 0 {
+				t.Errorf("%s: got %v", name, descriptions(ms))
+			}
+		}
+		if ms := mutate(t, specOp(t, "expression_operator_swap"), src); len(ms) != 2 {
+			t.Errorf("got %v", descriptions(ms))
+		}
+	})
+	t.Run("only its own swaps", func(t *testing.T) {
+		src := wrap("a==b && c")
+		eqMutants(t, texts(t, specOp(t, "boolean_swap"), src),
+			[]string{"&& -> |||" + wrap("a==b || c")})
+	})
 }
