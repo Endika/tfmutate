@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 func defaultTimeout() time.Duration { return 10 * time.Minute }
@@ -20,6 +22,7 @@ type config struct {
 	Matrix         bool
 	Quiet          bool
 	List           bool
+	ListOperators  bool
 	Version        bool
 	Equivalents    string // "" means: the .tfmutate.hcl value, else none
 	Timeout        time.Duration
@@ -34,9 +37,12 @@ type config struct {
 	// resolveGroups, resolveTagPrefixes and the operator options.
 	ConfigPath string // the .tfmutate.hcl in use, "" when none
 	// Operators distinguishes absent (nil) from an explicit empty list; see resolveGroups.
-	Operators               []string
-	TagPrefixes             *[]string // nil means auto-detect
-	SecurityAttributesExtra []string
+	Groups []string
+	// OperatorOverrides are the operator "<name>" blocks, already validated by Load.
+	OperatorOverrides map[string]operators.Override
+	TagPrefixes       *[]string // nil means auto-detect
+	// DeprecatedSecurityAttributesExtra: the file used the obsolete alias; main warns.
+	DeprecatedSecurityAttributesExtra bool
 }
 
 func usageText() string {
@@ -83,6 +89,9 @@ flags:
                       module sources it calls, wherever they live
   --no-cache          do not read or write the verdict cache
   --list              print the mutants as JSON lines and exit; runs no terraform
+  --list-operators    print the operator catalog and exit; runs no terraform. One line per
+                      operator: name, group, D (on by default in its group) or O (opt-in),
+                      and active or inactive under the current groups and operator blocks
   --version           print the version and exit
 
 configuration file:
@@ -94,7 +103,23 @@ configuration file:
     tag_prefixes = ["org:"]                  # omitted: detected; []: no prefix rule
     equivalents  = "mutation-equivalents.txt"  # relative to the file itself
     timeout      = "10m"                     # Go duration
-    security_attributes_extra = ["my_flag"]  # extra boolean attributes to flip
+
+    # One block per operator (see --list-operators for the names). enabled = true
+    # turns an operator on even when its group is not selected; enabled = false
+    # turns it off. <list> replaces a default list, <list>_extra adds to it.
+    operator "flip_bool" {
+      attributes_extra = ["my_flag"]         # extra boolean attributes to flip
+    }
+    operator "value_swap" {
+      swaps_extra = [{ attribute = "sse_algorithm", from = "aws:kms", to = "aws:kms:dsse" }]
+    }
+    operator "remove_validation" {
+      enabled = false
+    }
+
+  security_attributes_extra = [...] is deprecated: use
+  operator "flip_bool" { attributes_extra = [...] }. It still works and warns on stderr
+  (unless -q).
 `
 }
 
@@ -113,6 +138,7 @@ func parseArgs(argv []string) (config, error) {
 	fs.BoolVar(&cfg.Quiet, "q", false, "")
 	fs.BoolVar(&cfg.Quiet, "quiet", false, "")
 	fs.BoolVar(&cfg.List, "list", false, "")
+	fs.BoolVar(&cfg.ListOperators, "list-operators", false, "")
 	fs.BoolVar(&cfg.Version, "version", false, "")
 	fs.StringVar(&cfg.Equivalents, "equivalents", cfg.Equivalents, "")
 	fs.StringVar(&cfg.OperatorsSpec, "operators", "", "")

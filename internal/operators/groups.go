@@ -71,8 +71,6 @@ func ParseGroups(spec string) ([]Group, error) {
 // Options carries the settings that tune the operators of a group. The zero
 // value selects the defaults.
 type Options struct {
-	// SecurityAttributesExtra adds boolean attributes to the security flip list.
-	SecurityAttributesExtra []string
 	// TagPrefixes are the tag namespaces (such as "acme:") whose elements the
 	// tags group removes wherever they appear.
 	TagPrefixes []string

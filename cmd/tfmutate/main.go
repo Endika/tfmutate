@@ -80,6 +80,14 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		outf(stderr, "tfmutate: %v\n", err)
 		return 2
 	}
+	if cfg.DeprecatedSecurityAttributesExtra && !cfg.Quiet {
+		outf(stderr, "tfmutate: warning: security_attributes_extra is deprecated; "+
+			"use operator \"flip_bool\" { attributes_extra = [...] }\n")
+	}
+	if cfg.ListOperators {
+		writeOperatorList(stdout, groups, cfg.OperatorOverrides)
+		return 0
+	}
 	prefixes, auto, err := resolveTagPrefixes(cfg, module, groups)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
@@ -134,10 +142,14 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	factory := &adapters.RunnerFactory{
 		ScratchRoot: scratch, Isolate: cfg.Matrix, Timeout: cfg.Timeout, Terraform: adapters.Terraform{},
 	}
+	ops, err := operators.Resolve(groups, cfg.OperatorOverrides,
+		operators.Options{TagPrefixes: prefixes})
+	if err != nil {
+		outf(stderr, "tfmutate: %v\n", err)
+		return 2
+	}
 	service := app.Service{
-		Operators: operators.ForGroups(groups, operators.Options{
-			SecurityAttributesExtra: cfg.SecurityAttributesExtra, TagPrefixes: prefixes,
-		}),
+		Operators:   ops,
 		Runners:     factory,
 		Changes:     adapters.GitChangeDetector{},
 		Equivalents: adapters.EquivalentsFile{Path: equivalents},
@@ -244,10 +256,28 @@ func mergeFile(cfg config, fc tfconfig.Config) config {
 	if d, ok := fc.TimeoutDuration(); ok && !cfg.TimeoutSet {
 		cfg.Timeout = d
 	}
-	cfg.Operators = fc.Operators
+	cfg.Groups = fc.Groups
+	cfg.OperatorOverrides = fc.OperatorOverrides
 	cfg.TagPrefixes = fc.TagPrefixes
-	cfg.SecurityAttributesExtra = fc.SecurityAttributesExtra
+	cfg.DeprecatedSecurityAttributesExtra = fc.DeprecatedSecurityAttributesExtra
 	return cfg
+}
+
+// writeOperatorList prints one line per catalog operator, in catalog order:
+// name, group, D (default in its group) or O (opt-in), and active or inactive.
+func writeOperatorList(
+	w io.Writer, groups []operators.Group, overrides map[string]operators.Override,
+) {
+	for _, s := range operators.Catalog() {
+		kind, state := "O", "inactive"
+		if s.OnByDefault {
+			kind = "D"
+		}
+		if s.Active(groups, overrides[s.Name]) {
+			state = "active"
+		}
+		outf(w, "%s %s %s %s\n", s.Name, s.Group, kind, state)
+	}
 }
 
 // resolveEquivalents checks that the chosen equivalents file exists; "" means none.
@@ -267,9 +297,9 @@ func resolveGroups(cfg config) ([]operators.Group, error) {
 	switch {
 	case cfg.OperatorsSet:
 		return operators.ParseGroups(cfg.OperatorsSpec)
-	case cfg.Operators != nil:
+	case cfg.Groups != nil:
 		// An explicit empty list is an error, like --operators "".
-		g, err := operators.ParseGroups(strings.Join(cfg.Operators, ","))
+		g, err := operators.ParseGroups(strings.Join(cfg.Groups, ","))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", cfg.ConfigPath, err)
 		}
