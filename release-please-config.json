@@ -4,7 +4,25 @@
   "packages": {
     ".": {
       "release-type": "go",
-      "package-name": "tfmutate"
+      "package-name": "tfmutate",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "install.sh"
+        },
+        {
+          "type": "generic",
+          "path": "action.yml"
+        },
+        {
+          "type": "generic",
+          "path": "ci/gitlab/tfmutate.yml"
+        },
+        {
+          "type": "generic",
+          "path": "README.md"
+        }
+      ]
     }
   }
 }
