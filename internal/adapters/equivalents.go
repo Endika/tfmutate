@@ -38,19 +38,25 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 }
 
 // splitEquivalent splits an entry into module, file, mutant and source line.
-// The mutant may hold a "|" (as in "|| -> &&"): it ends at the first " | "
-// that follows the file, and only without one does the next "|" end it.
+//
+// A compact entry (no blank before the first "|") is cut at the first three
+// "|", as always. A spaced entry ("module | file | mutant | line") is cut the
+// same way unless that cut tears the mutant apart, which shows as a source
+// line that starts with "|": the mutant holds a "|" (as in "|| -> &&" or
+// "&& -> ||") and then ends at the first " | " that follows the file.
 func splitEquivalent(raw string) ([]string, bool) {
-	head := strings.SplitN(raw, "|", 3)
-	if len(head) != 3 {
+	fields := strings.SplitN(raw, "|", 4)
+	if len(fields) != 4 {
 		return nil, false
 	}
-	rest := strings.TrimSpace(head[2])
-	mutant, source, ok := strings.Cut(rest, " | ")
-	if !ok {
-		mutant, source, ok = strings.Cut(rest, "|")
+	spaced := strings.HasSuffix(fields[0], " ")
+	if spaced && strings.HasPrefix(strings.TrimSpace(fields[3]), "|") {
+		head := strings.SplitN(raw, "|", 3)
+		if mutant, source, ok := strings.Cut(strings.TrimSpace(head[2]), " | "); ok {
+			return []string{head[0], head[1], mutant, source}, true
+		}
 	}
-	return []string{head[0], head[1], mutant, source}, ok
+	return fields, true
 }
 
 // EquivalentsFile loads declared equivalents from a file; a missing file is empty.
