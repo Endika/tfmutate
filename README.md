@@ -45,11 +45,26 @@ tfmutate --since origin/main -j 4 path/to/module
 
 It exits `1` when a mutant survives, so the job fails.
 
+In a monorepo one line covers every module. `-r` finds the modules under the
+roots, each one is resolved with its own `.tfmutate.hcl`, and they run one
+after the other:
+
+```sh
+tfmutate -r --since origin/main -j 4 --report json=mutation.json modules/
+```
+
+Modules without changes since the ref cost nothing: they run no terraform at
+all. The reports of the modules print in order, one blank line apart, headed by
+their path relative to the working directory; `--report` covers all of them.
+A module that cannot run (no `tests/`, failing baseline, bad config) is
+reported on stderr and the others still run; the exit code is then `2`.
+`--files` and `--list-operators` need a single module.
+
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | no survivors |
 | `1` | at least one mutant survived |
-| `2` | usage or config error, no `tests/`, or the unmutated tests already fail |
+| `2` | usage or config error, no `tests/`, or the unmutated tests already fail (in any of the modules) |
 | `128+N` | interrupted by signal `N` (`130` for Ctrl-C) |
 
 ### CI reports
@@ -61,7 +76,7 @@ not change.
 
 | Format | Content |
 |--------|---------|
-| `json` | `passed` and a `modules` list; each module has scope, counts, every mutant with its status, and with `--matrix` the test findings |
+| `json` | `passed` and a `modules` list; each module has its name, path, scope, counts, every mutant with its status, and with `--matrix` the test findings |
 | `junit` | JUnit XML, a `<testsuites>` root with one suite per module: survivors are failures, equivalent, invalid and timed-out mutants are skipped |
 | `gitlab` | GitLab Code Quality: survivors are `major`, timeouts `minor` |
 | `sarif` | SARIF 2.1.0 for GitHub code scanning: survivors are errors, timeouts warnings |
@@ -214,11 +229,12 @@ listed as survivors.
 ## Options
 
 ```
-tfmutate [flags] module
+tfmutate [flags] module [module...]
 ```
 
 | Flag | Meaning |
 |------|---------|
+| `-r`, `--recursive` | each argument is a root: every directory under it (itself included) with a `tests/` holding a `*.tftest.hcl` is a module; hidden directories are skipped; none found is an error |
 | `--since REF` | only mutate lines changed since this git ref |
 | `--files LIST` | only mutate these files, comma-separated (`main.tf,variables.tf`) |
 | `-j`, `--jobs N` | mutants run in parallel (default 1) |
@@ -228,7 +244,7 @@ tfmutate [flags] module
 | `--timeout DUR` | limit per `terraform test` run (default `10m`, `0` for none) |
 | `--matrix` | also report duplicate, subsumed and never-killing tests (slower) |
 | `--report FORMAT=PATH` | also write a `json`, `junit`, `gitlab`, `sarif`, `github` or `markdown` report; repeatable, `-` is stdout |
-| `--list` | print the mutants as JSON lines without running terraform |
+| `--list` | print the mutants as JSON lines, each with its `module`, without running terraform |
 | `--no-cache`, `--cache DIR` | skip the verdict cache, or move it |
 | `-q`, `--quiet` | no progress lines |
 | `--version`, `-h` | version, help |

@@ -241,14 +241,15 @@ func TestJSONTwoModules(t *testing.T) {
 	var doc struct {
 		Passed  bool
 		Modules []struct {
-			Module string
-			Passed bool
+			Module, Path string
+			Passed       bool
 		}
 	}
 	if err := json.Unmarshal(renderTwo(t, "json"), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.Passed || len(doc.Modules) != 2 || doc.Modules[1].Module != "n" || doc.Modules[1].Passed {
+	if doc.Passed || len(doc.Modules) != 2 || doc.Modules[1].Module != "n" || doc.Modules[1].Passed ||
+		doc.Modules[0].Path == "" || doc.Modules[0].Path == doc.Modules[1].Path {
 		t.Errorf("%+v", doc)
 	}
 }
