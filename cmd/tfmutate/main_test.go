@@ -1084,7 +1084,12 @@ func TestRunListOperatorsMarksOptInOperators(t *testing.T) {
 			t.Errorf("%s is not listed as an inactive O operator: %q", name, out.String())
 		}
 	}
-	if optIn < 3 {
+	for _, name := range []string{"flip_variable_default", "remove_optional_default", "loosen_type"} {
+		if !strings.Contains(out.String(), name+" contract O inactive\n") {
+			t.Errorf("%s is not listed as an inactive O operator: %q", name, out.String())
+		}
+	}
+	if optIn < 6 {
 		t.Errorf("only %d opt-in operators listed", optIn)
 	}
 }
@@ -1106,6 +1111,32 @@ func TestRunOptInSecurityOperators(t *testing.T) {
 operator "flip_bool_extended" { enabled = true }
 operator "aws_value_swap" { enabled = true }
 operator "open_cidr" { enabled = true }
+`))
+	for _, d := range optIn {
+		if !slices.Contains(got, d) {
+			t.Errorf("%q missing with its block enabled: %q", d, got)
+		}
+	}
+}
+
+func TestRunOptInContractOperators(t *testing.T) {
+	module := func(cfg string) string {
+		m := operatorModule(t, cfg)
+		writeAt(t, filepath.Join(m, "c.tf"), "variable \"flag\" {\n  type    = object({ n = optional(string, \"x\") })\n  default = true\n}\n")
+		return m
+	}
+	optIn := []string{`flip default of variable "flag"`, `remove optional default of "n"`, `loosen type of variable "flag"`}
+	got := listDescriptions(t, module(""), "--operators", "contract")
+	for _, d := range optIn {
+		if slices.Contains(got, d) {
+			t.Errorf("%q runs without its block: %q", d, got)
+		}
+	}
+	// Enabled by their block even when contract is not selected.
+	got = listDescriptions(t, module(`
+operator "flip_variable_default" { enabled = true }
+operator "remove_optional_default" { enabled = true }
+operator "loosen_type" { enabled = true }
 `))
 	for _, d := range optIn {
 		if !slices.Contains(got, d) {
