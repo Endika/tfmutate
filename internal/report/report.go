@@ -20,6 +20,17 @@ type Module struct {
 	// Dir is the module directory as seen from where CI runs, with forward
 	// slashes: Mutant.File is relative to it.
 	Dir string
+	// FailUnder is the score threshold in percent the module is held to;
+	// nil means any surviving mutant fails it.
+	FailUnder *float64
+}
+
+// Passed applies the module's threshold, or the plain survivor rule without one.
+func (m Module) Passed() bool {
+	if m.FailUnder == nil {
+		return m.Report.Passed()
+	}
+	return m.Report.PassesAt(*m.FailUnder)
 }
 
 func (m Module) path(file string) string { return path.Join(m.Dir, file) }

@@ -40,7 +40,9 @@ type Config struct {
 	// (no limit) from an absent attribute.
 	Timeout    time.Duration
 	TimeoutSet bool
-	Dir        string // directory of the file, base of relative paths
+	// FailUnder is the validated "fail_under" percentage; nil when absent.
+	FailUnder *float64
+	Dir       string // directory of the file, base of relative paths
 }
 
 // EquivalentsPath returns the equivalents path resolved against the file's
@@ -180,6 +182,14 @@ func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 		}
 	case "equivalents":
 		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Equivalents)
+	case "fail_under":
+		var v float64
+		if d = gohcl.DecodeExpression(attr.Expr, nil, &v); !d.HasErrors() {
+			if !(v >= 0 && v <= 100) {
+				return fmt.Errorf("%s: fail_under must be between 0 and 100", pos(attr.Expr.Range()))
+			}
+			cfg.FailUnder = &v
+		}
 	case "timeout":
 		var raw string
 		if d = gohcl.DecodeExpression(attr.Expr, nil, &raw); !d.HasErrors() {
@@ -200,7 +210,7 @@ func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 }
 
 // topAttrs are the attributes accepted at the top level of the file.
-var topAttrs = []string{"operators", "tag_prefixes", "equivalents", "timeout"}
+var topAttrs = []string{"operators", "tag_prefixes", "equivalents", "timeout", "fail_under"}
 
 // literalOnly rejects every expression that is not a plain literal: a string,
 // number or bool (null is rejected), or a list or object made of them. References, function

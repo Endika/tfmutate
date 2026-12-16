@@ -313,3 +313,54 @@ func TestNewTestIDJoinsFileStemAndRunName(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func scoreReport(killed, survived int, others ...Outcome) Report {
+	var r Report
+	n := 0
+	add := func(o Outcome) { n++; o.Mutant = mutant(n); r.Outcomes = append(r.Outcomes, o) }
+	for range killed {
+		add(Outcome{Killed: true})
+	}
+	for range survived {
+		add(Outcome{})
+	}
+	for _, o := range others {
+		add(o)
+	}
+	return r
+}
+
+func TestScore(t *testing.T) {
+	equivalent := Outcome{}
+	r := scoreReport(3, 1, Outcome{Invalid: true}, Outcome{Killed: true, TimedOut: true}, equivalent)
+	r.Equivalents = Equivalents{EquivalentOf(r.Module, r.Outcomes[len(r.Outcomes)-1].Mutant): {}}
+	// killed 4 (timeout included), survivors 1; the invalid and the declared equivalent are out.
+	if got := r.Score(); got != 80 {
+		t.Errorf("score %v, want 80", got)
+	}
+	if got := scoreReport(0, 0).Score(); got != 100 {
+		t.Errorf("empty module scores %v, want 100", got)
+	}
+	if got := scoreReport(0, 0, Outcome{Invalid: true}).Score(); got != 100 {
+		t.Errorf("only invalid mutants score %v, want 100", got)
+	}
+	if got := scoreReport(0, 2).Score(); got != 0 {
+		t.Errorf("only survivors score %v, want 0", got)
+	}
+}
+
+func TestPassesAtThresholdBoundary(t *testing.T) {
+	r := scoreReport(4, 1) // exactly 80
+	tests := []struct {
+		threshold float64
+		want      bool
+	}{{80, true}, {80.1, false}, {79.9, true}, {0, true}, {100, false}}
+	for _, tc := range tests {
+		if got := r.PassesAt(tc.threshold); got != tc.want {
+			t.Errorf("PassesAt(%v) = %v, want %v", tc.threshold, got, tc.want)
+		}
+	}
+	if !scoreReport(0, 0).PassesAt(100) {
+		t.Error("an empty module must pass even 100")
+	}
+}

@@ -24,6 +24,9 @@ inputs:
   version:
     description: tfmutate version to install, without the leading v.
     default: "1.2.0" # x-release-please-version
+  fail-under:
+    description: Minimum mutation score in percent; empty fails on any survivor (or uses fail_under from .tfmutate.hcl).
+    default: ""
   annotations:
     description: Print GitHub annotations for surviving mutants.
     default: "true"
@@ -70,6 +73,7 @@ runs:
         SINCE: ${{ inputs.since }}
         JOBS: ${{ inputs.jobs }}
         EXTRA_ARGS: ${{ inputs.args }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
         ANNOTATIONS: ${{ inputs.annotations }}
         STEP_SUMMARY: ${{ inputs.step-summary }}
         SARIF: ${{ inputs.sarif }}
@@ -85,6 +89,7 @@ runs:
         fi
         [ -z "$SINCE" ] || flags+=(--since "$SINCE")
         [ "$RECURSIVE" != true ] || flags+=(-r)
+        [ -z "$FAIL_UNDER" ] || flags+=(--fail-under "$FAIL_UNDER")
         [ "$ANNOTATIONS" != true ] || flags+=(--report github=-)
         [ -z "$SARIF" ] || flags+=(--report "sarif=$SARIF")
         summary="$RUNNER_TEMP_DIR/tfmutate-summary.md"

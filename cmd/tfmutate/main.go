@@ -295,6 +295,7 @@ func (s *session) mutate(service app.Service, inv invocation, opts app.Options) 
 		return err
 	}
 	mod := reportModule(inv.arg, result)
+	mod.FailUnder = inv.failUnder()
 	name := result.Module
 	if s.multi {
 		name = mod.Dir
@@ -303,9 +304,9 @@ func (s *session) mutate(service app.Service, inv invocation, opts app.Options) 
 		outln(s.stdout)
 	}
 	s.printed = true
-	outln(s.stdout, renderAs(result, name, s.cfg.Matrix))
+	outln(s.stdout, renderAs(result, name, s.cfg.Matrix, mod.FailUnder))
 	s.completed = append(s.completed, mod)
-	s.survived = s.survived || !result.Passed()
+	s.survived = s.survived || !mod.Passed()
 	return nil
 }
 

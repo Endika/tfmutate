@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +34,8 @@ type config struct {
 	OperatorsSpec  string // --operators value, e.g. "core,tags" or "all"
 	OperatorsSet   bool   // --operators was given, so it beats .tfmutate.hcl
 	Reports        []reportSpec
+	FailUnder      float64 // minimum mutation score in percent; meaningful when FailUnderSet
+	FailUnderSet   bool    // --fail-under was given, so it beats .tfmutate.hcl
 }
 
 func usageText() string {
@@ -92,6 +97,9 @@ flags:
                       the cache key covers the module directory and the local ./ or ../
                       module sources it calls, wherever they live
   --no-cache          do not read or write the verdict cache
+  --fail-under PCT    pass while the mutation score (killed / (killed + survivors), in percent) is
+                      at least PCT, instead of failing on any survivor; 0 to 100 (default: the
+                      "fail_under" setting of .tfmutate.hcl, else any survivor fails)
   --report FORMAT=PATH
                       also write a machine-readable report, only when the run completes
                       (exit 0 or 1); repeatable, one file per report, "-" is stdout (after
@@ -105,6 +113,13 @@ flags:
                       and active or inactive under the current groups and operator blocks
   --version           print the version and exit
 
+environment:
+  --since, --files, --jobs, --matrix, --quiet, --equivalents, --timeout, --operators,
+  --cache, --no-cache, --report (comma-separated FORMAT=PATH), --recursive and --fail-under can
+  be set through TFMUTATE_<NAME>, e.g. TFMUTATE_FAIL_UNDER=80. Precedence: flag, then variable,
+  then .tfmutate.hcl, then default. An empty variable counts as unset, an invalid one is a
+  usage error. Other TFMUTATE_* variables are ignored.
+
 configuration file:
   .tfmutate.hcl, searched in the module directory and then in each parent, holds
   project settings (the nearest file wins; files are not merged). Every field
@@ -114,6 +129,7 @@ configuration file:
     tag_prefixes = ["org:"]                  # omitted: detected; []: no prefix rule
     equivalents  = "mutation-equivalents.txt"  # relative to the file itself
     timeout      = "10m"                     # Go duration
+    fail_under   = 80                        # minimum mutation score in percent
 
     # One block per operator (see --list-operators for the names). enabled = true
     # turns an operator on even when its group is not selected; enabled = false
@@ -137,9 +153,96 @@ configuration file:
 `
 }
 
-// parseArgs parses argv (without the program name). Positionals and flags may
-// be interleaved. It returns flag.ErrHelp for -h/--help.
-func parseArgs(argv []string) (config, error) {
+// percentFlag is a float flag holding a percentage between 0 and 100.
+type percentFlag struct{ v *float64 }
+
+func (f percentFlag) String() string {
+	if f.v == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*f.v, 'g', -1, 64)
+}
+
+func (f percentFlag) Set(s string) error {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || !(v >= 0 && v <= 100) {
+		return fmt.Errorf("%q is not a percentage between 0 and 100", s)
+	}
+	*f.v = v
+	return nil
+}
+
+// durationFlag is a duration flag that refuses negative values.
+type durationFlag struct{ v *time.Duration }
+
+func (f durationFlag) String() string {
+	if f.v == nil {
+		return ""
+	}
+	return f.v.String()
+}
+
+func (f durationFlag) Set(s string) error {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	if d < 0 {
+		return errors.New("must not be negative")
+	}
+	*f.v = d
+	return nil
+}
+
+// envFlags are the flags that TFMUTATE_<NAME> can set (upper case, "-" as "_").
+// Any other TFMUTATE_* variable is not ours to read: CI templates use some.
+var envFlags = []string{
+	"since", "files", "jobs", "matrix", "quiet", "equivalents", "timeout",
+	"operators", "cache", "no-cache", "report", "recursive", "fail-under",
+}
+
+// shortFlag names the one-letter alias of a flag registered under two names.
+var shortFlag = map[string]string{"jobs": "j", "quiet": "q", "recursive": "r"}
+
+func envName(flagName string) string {
+	return "TFMUTATE_" + strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
+}
+
+// applyEnv sets, through the flag's own validation, every allowlisted flag
+// that the command line did not set. An empty variable counts as unset;
+// TFMUTATE_REPORT holds a comma-separated list of FORMAT=PATH.
+func applyEnv(fs *flag.FlagSet, lookup func(string) (string, bool)) error {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for _, name := range envFlags {
+		if given[name] || given[shortFlag[name]] {
+			continue
+		}
+		value, ok := lookup(envName(name))
+		if !ok || value == "" {
+			continue
+		}
+		values := []string{value}
+		if name == "report" {
+			values = strings.Split(value, ",")
+		}
+		for _, v := range values {
+			if err := fs.Set(name, v); err != nil {
+				return fmt.Errorf("%s: %w", envName(name), err)
+			}
+		}
+	}
+	return nil
+}
+
+// parseArgs parses argv (without the program name) with the process
+// environment. Positionals and flags may be interleaved. It returns
+// flag.ErrHelp for -h/--help.
+func parseArgs(argv []string) (config, error) { return parseArgsEnv(argv, os.LookupEnv) }
+
+// parseArgsEnv is parseArgs with the environment given by lookup. The order
+// of precedence is flag, then variable, then .tfmutate.hcl, then default.
+func parseArgsEnv(argv []string, lookup func(string) (string, bool)) (config, error) {
 	cfg := config{Jobs: 1, Timeout: defaultTimeout()}
 	fs := flag.NewFlagSet("tfmutate", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -160,7 +263,8 @@ func parseArgs(argv []string) (config, error) {
 	fs.StringVar(&cfg.OperatorsSpec, "operators", "", "")
 	fs.StringVar(&cfg.CacheDir, "cache", "", "")
 	fs.BoolVar(&cfg.NoCache, "no-cache", false, "")
-	fs.DurationVar(&cfg.Timeout, "timeout", cfg.Timeout, "")
+	fs.Var(durationFlag{&cfg.Timeout}, "timeout", "")
+	fs.Var(percentFlag{&cfg.FailUnder}, "fail-under", "")
 	fs.Var(reportFlag{&cfg.Reports}, "report", "")
 
 	var positional []string
@@ -179,13 +283,14 @@ func parseArgs(argv []string) (config, error) {
 	if cfg.Version {
 		return cfg, nil
 	}
+	if err := applyEnv(fs, lookup); err != nil {
+		return config{}, err
+	}
 	switch {
 	case len(positional) == 0:
 		return config{}, errors.New("the following arguments are required: module")
 	case cfg.NoCache && cfg.CacheDir != "":
 		return config{}, errors.New("--cache and --no-cache are mutually exclusive")
-	case cfg.Timeout < 0:
-		return config{}, errors.New("--timeout must not be negative")
 	}
 	if files != "" { // like --since, an empty value means absent
 		for _, name := range strings.Split(files, ",") {
@@ -204,6 +309,8 @@ func parseArgs(argv []string) (config, error) {
 			cfg.EquivalentsSet = true
 		case "operators":
 			cfg.OperatorsSet = true
+		case "fail-under":
+			cfg.FailUnderSet = true
 		}
 	})
 	return cfg, nil
