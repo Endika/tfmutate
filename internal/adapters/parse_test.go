@@ -161,3 +161,26 @@ func TestParseEquivalentsKeepsPipesInTheMutant(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestParseEquivalentsReadsCompactEntriesAsBefore(t *testing.T) {
+	cases := []struct{ entry, desc, source string }{
+		{`e2|main.tf|remove validation|condition = can(regex("^(a | b)+$", var.c))`,
+			"remove validation", `condition = can(regex("^(a | b)+$", var.c))`},
+		{`m | main.tf | == -> !=| x = "a | b"`, "== -> !=", `x = "a | b"`},
+		{`m | main.tf | == -> != | x = "a | b"  # why`, "== -> !=", `x = "a | b"`},
+		{`m | main.tf | && -> || | a && b`, "&& -> ||", "a && b"},
+		{`m | main.tf | && -> || #2 | a && b && c  # why`, "&& -> || #2", "a && b && c"},
+		{`m | main.tf | regex ^a+$ / b -> ^a*$ / b | can(regex("^a+$", v))`, "regex ^a+$ / b -> ^a*$ / b", `can(regex("^a+$", v))`},
+	}
+	for _, c := range cases {
+		got, err := ParseEquivalents(c.entry + "\n")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%q: %v %v", c.entry, got, err)
+		}
+		for e := range got {
+			if e.Description != c.desc || e.SourceLine != c.source {
+				t.Errorf("%q: got desc %q source %q", c.entry, e.Description, e.SourceLine)
+			}
+		}
+	}
+}
