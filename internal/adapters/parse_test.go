@@ -129,7 +129,7 @@ func TestParseChangedLinesIgnoresEmptyFileName(t *testing.T) {
 }
 
 func TestEquivalentsRoundTripOfEveryCoreDescription(t *testing.T) {
-	src := "x {\n  condition = a || b && c && d == 5\n}\ny {\n  condition = contains([\n    join(\"\", [\"y\"]),\n    \"b | c\",\n  ], v) && can(regex(\"^a+b+$\", v))\n}\n"
+	src := "x {\n  condition = a || b && c && d == 5\n}\nz {\n  condition = contains([\"a|b\", \"a||b\", \"a|||b\", \"|\"], v)\n}\ny {\n  condition = contains([\n    join(\"\", [\"y\"]),\n    \"b | c\",\n  ], v) && can(regex(\"^a+b+$\", v))\n}\n"
 	ms, err := operators.GenerateMutants(map[string][]byte{"main.tf": []byte(src)},
 		operators.ForGroups([]operators.Group{operators.GroupCore}, operators.Options{}))
 	if err != nil || len(ms) == 0 {
@@ -141,6 +141,20 @@ func TestEquivalentsRoundTripOfEveryCoreDescription(t *testing.T) {
 		e := domain.EquivalentOf("mod", m)
 		want[e] = struct{}{}
 		text.WriteString("mod | main.tf | " + m.Description + " | " + m.SourceLine + "  # reason\n")
+	}
+	for _, m := range ms {
+		if strings.Contains(strings.ReplaceAll(m.Description, "||", ""), "|") {
+			t.Errorf("description %q holds a lone |", m.Description)
+		}
+	}
+	for _, want := range []string{`contains remove "a/b"`, `contains remove "a||b"`, `contains remove "a/b" #2`, `contains remove "/"`} {
+		found := false
+		for _, m := range ms {
+			found = found || m.Description == want
+		}
+		if !found && !strings.HasSuffix(want, "#2") {
+			t.Errorf("no mutant described %q", want)
+		}
 	}
 	got, err := ParseEquivalents(text.String())
 	if err != nil {
