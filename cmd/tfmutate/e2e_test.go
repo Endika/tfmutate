@@ -58,7 +58,7 @@ func TestExampleEndToEndSurvivorsFailWithoutEquivalents(t *testing.T) {
 	want := "basic: 16/19 mutants killed, 0 declared equivalent\n" +
 		"  SURVIVED    main.tf:14  remove validation\n" +
 		"  SURVIVED    main.tf:15  > -> >=\n" +
-		"  SURVIVED    main.tf:15  number 0 -> 1\n"
+		"  SURVIVED    main.tf:15  number length(var.name) > 0 -> 1\n"
 	if out != want {
 		t.Errorf("stdout %q, want %q", out, want)
 	}

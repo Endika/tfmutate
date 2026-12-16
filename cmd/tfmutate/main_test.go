@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -958,6 +959,20 @@ func TestRunOperatorBlocks(t *testing.T) {
 		got := listDescriptions(t, operatorModule(t, ""))
 		if !reflect.DeepEqual(got, []string{"remove validation", "== -> !="}) {
 			t.Errorf("got %q", got)
+		}
+	})
+	t.Run("number_shift can be turned off", func(t *testing.T) {
+		module := operatorModule(t, "operator \"number_shift\" { enabled = false }\n")
+		writeAt(t, filepath.Join(module, "w.tf"), "variable \"b\" {\n  validation {\n    condition = var.b > 3\n    error_message = \"x\"\n  }\n}\n")
+		for _, d := range listDescriptions(t, module) {
+			if strings.HasPrefix(d, "number ") {
+				t.Errorf("number_shift still runs: %q", d)
+			}
+		}
+		module = operatorModule(t, "")
+		writeAt(t, filepath.Join(module, "w.tf"), "variable \"b\" {\n  validation {\n    condition = var.b > 3\n    error_message = \"x\"\n  }\n}\n")
+		if got := listDescriptions(t, module); !slices.Contains(got, "number var.b > 3 -> 4") {
+			t.Errorf("number_shift missing by default: %q", got)
 		}
 	})
 	t.Run("a block turns a core operator off and another outside the group on", func(t *testing.T) {

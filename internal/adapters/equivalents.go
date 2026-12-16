@@ -19,8 +19,8 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 		if strings.TrimSpace(raw) == "" || strings.HasPrefix(strings.TrimSpace(raw), "#") {
 			continue
 		}
-		fields := strings.SplitN(raw, "|", 4)
-		if len(fields) != 4 {
+		fields, ok := splitEquivalent(raw)
+		if !ok {
 			return nil, fmt.Errorf("malformed equivalents entry: %q", raw)
 		}
 		for i := range fields {
@@ -35,6 +35,22 @@ func ParseEquivalents(text string) (domain.Equivalents, error) {
 		}] = struct{}{}
 	}
 	return entries, nil
+}
+
+// splitEquivalent splits an entry into module, file, mutant and source line.
+// The mutant may hold a "|" (as in "|| -> &&"): it ends at the first " | "
+// that follows the file, and only without one does the next "|" end it.
+func splitEquivalent(raw string) ([]string, bool) {
+	head := strings.SplitN(raw, "|", 3)
+	if len(head) != 3 {
+		return nil, false
+	}
+	rest := strings.TrimSpace(head[2])
+	mutant, source, ok := strings.Cut(rest, " | ")
+	if !ok {
+		mutant, source, ok = strings.Cut(rest, "|")
+	}
+	return []string{head[0], head[1], mutant, source}, ok
 }
 
 // EquivalentsFile loads declared equivalents from a file; a missing file is empty.
