@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/Endika/tfmutate/compare/v1.3.0...v1.4.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** add --fail-under and TFMUTATE_* environment variables for gradual adoption ([af09e2a](https://github.com/Endika/tfmutate/commit/af09e2a269c1f3f2a35d956a5c0f101cbafa5037))
+* package tfmutate as a GitHub Action and a GitLab CI template with a verified installer ([3ccdc8e](https://github.com/Endika/tfmutate/commit/3ccdc8eaf51123cd69a74bd714779ce135f276be))
+
 ## [1.3.0](https://github.com/Endika/tfmutate/compare/v1.2.0...v1.3.0) (2026-12-16)
 
 
