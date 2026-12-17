@@ -69,8 +69,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
-		return 2
+		return usageError(stderr, err)
 	}
 	if cfg.Version {
 		outln(stdout, "tfmutate "+version)
@@ -82,13 +81,17 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if err := checkSingleModuleFlags(cfg, len(targets)); err != nil {
-		outf(stderr, "tfmutate: %v\n\n%s", err, usageText())
-		return 2
+		return usageError(stderr, err)
 	}
 	if cfg.ListOperators {
 		return listOperators(cfg, targets[0], stdout, stderr)
 	}
 	return runModules(cfg, targets, stdout, stderr)
+}
+
+func usageError(stderr io.Writer, err error) int {
+	outf(stderr, "tfmutate: %v\nrun 'tfmutate --help' for usage\n", err)
+	return 2
 }
 
 // expandTargets turns the arguments into the modules to run: each directory

@@ -205,7 +205,7 @@ func TestRunExitCodes(t *testing.T) {
 		t.Errorf("no tests/: code %d, err %q", code, errOut.String())
 	}
 	errOut.Reset()
-	if code := run([]string{"--jobs", "x", module}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "usage:") {
+	if code := run([]string{"--jobs", "x", module}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "run 'tfmutate --help' for usage") {
 		t.Errorf("bad flag: code %d, err %q", code, errOut.String())
 	}
 	out.Reset()
@@ -992,6 +992,15 @@ operator "flip_bool" {
 			t.Errorf("code %d, err %q", code, errOut.String())
 		}
 	})
+}
+
+func TestRunUsageErrorIsShortAndPointsToHelp(t *testing.T) {
+	var out, errOut strings.Builder
+	code := run([]string{"--jobs", "x", t.TempDir()}, &out, &errOut)
+	lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
+	if code != 2 || out.Len() != 0 || len(lines) != 2 || !strings.HasPrefix(lines[0], "tfmutate: ") || lines[1] != "run 'tfmutate --help' for usage" {
+		t.Errorf("code %d, out %q, err %q", code, out.String(), errOut.String())
+	}
 }
 
 func TestRunListOperators(t *testing.T) {
