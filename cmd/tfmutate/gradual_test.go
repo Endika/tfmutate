@@ -88,6 +88,9 @@ func TestRunFailUnderOutOfRangeIsAUsageError(t *testing.T) {
 			t.Errorf("--fail-under=%s: code %d, err %q", v, code, errOut)
 		}
 	}
+	if code, _, errOut := runModule(t, "-q", "--fail-under=100", module); code != 1 {
+		t.Errorf("--fail-under=100 is in range: code %d, err %q", code, errOut)
+	}
 	writeAt(t, filepath.Join(tree, ".tfmutate.hcl"), "fail_under = 150\n")
 	if code, _, errOut := runModule(t, "-q", module); code != 2 || !strings.Contains(errOut, ".tfmutate.hcl:1") {
 		t.Errorf("config: code %d, err %q", code, errOut)
