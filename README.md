@@ -29,8 +29,8 @@ against the release's `checksums.txt` and installs it.
 
 <!-- x-release-please-start-version -->
 ```sh
-wget -O install.sh https://raw.githubusercontent.com/Endika/tfmutate/v1.4.1/install.sh
-sh install.sh 1.4.1 "$HOME/.local/bin"
+wget -O install.sh https://raw.githubusercontent.com/Endika/tfmutate/v1.4.2/install.sh
+sh install.sh 1.4.2 "$HOME/.local/bin"
 ```
 <!-- x-release-please-end -->
 
@@ -172,7 +172,7 @@ steps:
 
 <!-- x-release-please-start-version -->
 Outputs: `exit-code`, `json` and `sarif`. The step fails with tfmutate's exit
-code. Pin a release (`@v1.4.1`) or a commit instead of `@v1` if you want
+code. Pin a release (`@v1.4.2`) or a commit instead of `@v1` if you want
 updates to be explicit.
 <!-- x-release-please-end -->
 

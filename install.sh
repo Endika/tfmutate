@@ -3,7 +3,7 @@
 # Usage: install.sh [VERSION] [DIR]   (VERSION without the leading "v")
 set -eu
 
-VERSION="${1:-1.4.1}" # x-release-please-version
+VERSION="${1:-1.4.2}" # x-release-please-version
 DIR="${2:-$HOME/.local/bin}"
 BASE="https://github.com/Endika/tfmutate/releases/download/v$VERSION"
 
