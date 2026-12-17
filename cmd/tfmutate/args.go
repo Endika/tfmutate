@@ -156,12 +156,7 @@ configuration file:
 // percentFlag is a float flag holding a percentage between 0 and 100.
 type percentFlag struct{ v *float64 }
 
-func (f percentFlag) String() string {
-	if f.v == nil {
-		return ""
-	}
-	return strconv.FormatFloat(*f.v, 'g', -1, 64)
-}
+func (f percentFlag) String() string { return "" }
 
 func (f percentFlag) Set(s string) error {
 	v, err := strconv.ParseFloat(s, 64)
@@ -175,12 +170,7 @@ func (f percentFlag) Set(s string) error {
 // durationFlag is a duration flag that refuses negative values.
 type durationFlag struct{ v *time.Duration }
 
-func (f durationFlag) String() string {
-	if f.v == nil {
-		return ""
-	}
-	return f.v.String()
-}
+func (f durationFlag) String() string { return "" }
 
 func (f durationFlag) Set(s string) error {
 	d, err := time.ParseDuration(s)

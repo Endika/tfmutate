@@ -344,6 +344,9 @@ func TestScore(t *testing.T) {
 	if got := scoreReport(0, 0, Outcome{Invalid: true}).Score(); got != 100 {
 		t.Errorf("only invalid mutants score %v, want 100", got)
 	}
+	if got := scoreReport(1, 1).Score(); got != 50 {
+		t.Errorf("as many killed as survivors scores %v, want 50", got)
+	}
 	if got := scoreReport(0, 2).Score(); got != 0 {
 		t.Errorf("only survivors score %v, want 0", got)
 	}
