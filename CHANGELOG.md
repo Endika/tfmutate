@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.3](https://github.com/Endika/tfmutate/compare/v1.4.2...v1.4.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cli:** print a one-line hint instead of the whole help on a usage error ([950b149](https://github.com/Endika/tfmutate/commit/950b149923d24ea36938c66b2467fa75a69fd350))
+* **cli:** validate operator groups once when parsing flags and config, with positions ([0099431](https://github.com/Endika/tfmutate/commit/00994315ac7191a14d1f234d57fa448aa56e06d8))
+
 ## [1.4.2](https://github.com/Endika/tfmutate/compare/v1.4.1...v1.4.2) (2026-12-17)
 
 
