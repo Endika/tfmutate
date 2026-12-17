@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/Endika/tfmutate/compare/v1.4.0...v1.4.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **report:** keep the pass rule in the domain, never round a score up, and name modules by path ([c10efec](https://github.com/Endika/tfmutate/commit/c10efec859e62b9e6e2819abcdf9f6500a369221))
+
 ## [1.4.0](https://github.com/Endika/tfmutate/compare/v1.3.0...v1.4.0) (2026-12-17)
 
 
