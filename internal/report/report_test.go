@@ -202,7 +202,7 @@ func TestJUnit(t *testing.T) {
 		t.Fatalf("root %+v", doc)
 	}
 	suite := doc.Suites[0]
-	if suite.Name != "m" || suite.Tests != 5 || suite.Failures != 1 || suite.Skipped != 3 ||
+	if suite.Name != "infra/m" || suite.Tests != 5 || suite.Failures != 1 || suite.Skipped != 3 ||
 		len(suite.Cases) != 5 {
 		t.Fatalf("suite %+v", suite)
 	}
@@ -231,7 +231,7 @@ func TestJUnitTwoModulesSumTheTotals(t *testing.T) {
 	if doc.Tests != 7 || doc.Failures != 2 || doc.Skipped != 3 || len(doc.Suites) != 2 {
 		t.Fatalf("root %+v", doc)
 	}
-	if n := doc.Suites[1]; n.Name != "n" || n.Tests != 2 || n.Failures != 1 ||
+	if n := doc.Suites[1]; n.Name != "infra/n" || n.Tests != 2 || n.Failures != 1 ||
 		n.Cases[0].Name != "infra/n/c.tf:4 alive" {
 		t.Errorf("second suite %+v", n)
 	}
@@ -290,7 +290,7 @@ func TestFlatFormatsListEveryModule(t *testing.T) {
 
 func TestMarkdownTwoModulesHaveOneSectionEach(t *testing.T) {
 	got := string(renderTwo(t, "markdown"))
-	if strings.Count(got, "## tfmutate: ") != 2 || !strings.Contains(got, "\n\n## tfmutate: n, 1/2 mutants killed, score 50.0%\n\n") ||
+	if strings.Count(got, "## tfmutate: ") != 2 || !strings.Contains(got, "\n\n## tfmutate: infra/n, 1/2 mutants killed, score 50.0%\n\n") ||
 		!strings.Contains(got, "`infra/n/c.tf:4` | alive") {
 		t.Errorf("got:\n%s", got)
 	}
@@ -448,7 +448,7 @@ func TestGitHubFixtureReportsEachFindingOnce(t *testing.T) {
 
 func TestMarkdown(t *testing.T) {
 	got := string(render(t, "markdown"))
-	want := "## tfmutate: m, 2/5 mutants killed, score 66.7%\n\n" +
+	want := "## tfmutate: infra/m, 2/5 mutants killed, score 66.6%\n\n" +
 		"| Status | Location | Description |\n|---|---|---|\n" +
 		"| survived | `infra/m/a.tf:7` | a\\|b, c: 100% &lt;x> \"q\" line2 |\n" +
 		"| timed out | `infra/m/b.tf:3` | to |\n" +
@@ -511,5 +511,58 @@ func TestJSONScoreAndThreshold(t *testing.T) {
 	n.FailUnder = &high
 	if d, _ = parse(n, p); d.Passed || d.Modules[0].Passed {
 		t.Errorf("threshold above the score must fail: %+v", d)
+	}
+}
+
+func TestMarkdownNamesAThresholdVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		failUnder float64
+		want      string
+	}{
+		{50, "## tfmutate: infra/n, 1/2 mutants killed, score 50.0% (fail under 50%: passed)\n\n"},
+		{50.5, "## tfmutate: infra/n, 1/2 mutants killed, score 50.0% (fail under 50.5%: failed)\n\n"},
+	} {
+		m := second()
+		m.FailUnder = &tc.failUnder
+		if got := string(mustRender(t, Markdown, m)); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("fail under %v: got %q", tc.failUnder, got)
+		}
+	}
+}
+
+func TestMarkdownNeverRoundsTheScoreUp(t *testing.T) {
+	r := domain.Report{Module: "m", Outcomes: []domain.Outcome{
+		{Mutant: mut("a.tf", 1, "x"), Killed: true}, {Mutant: mut("a.tf", 2, "y"), Killed: true},
+		{Mutant: mut("a.tf", 3, "z")},
+	}}
+	failUnder := 66.7
+	got := string(mustRender(t, Markdown, Module{Report: r, FailUnder: &failUnder}))
+	if !strings.HasPrefix(got, "## tfmutate: m, 2/3 mutants killed, score 66.6% (fail under 66.7%: failed)\n") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestModulesWithTheSameBaseNameStayApart(t *testing.T) {
+	a := Module{Dir: "aws/network", Report: domain.Report{Module: "network"}}
+	b := Module{Dir: "gcp/network", Report: domain.Report{Module: "network"}}
+	md := string(mustRender(t, Markdown, a, b))
+	if !strings.Contains(md, "## tfmutate: aws/network,") || !strings.Contains(md, "## tfmutate: gcp/network,") {
+		t.Errorf("markdown: %s", md)
+	}
+	doc := parseJUnit(t, mustRender(t, JUnit, a, b))
+	if doc.Suites[0].Name != "aws/network" || doc.Suites[1].Name != "gcp/network" {
+		t.Errorf("junit suites %+v", doc.Suites)
+	}
+	here := Module{Dir: ".", Report: domain.Report{Module: "network"}}
+	if doc := parseJUnit(t, mustRender(t, JUnit, here)); doc.Suites[0].Name != "network" {
+		t.Errorf("a module in the working directory keeps its own name: %+v", doc.Suites)
+	}
+}
+
+func TestFormatScoreTruncates(t *testing.T) {
+	for score, want := range map[float64]string{200.0 / 3: "66.6", 100: "100.0", 50: "50.0", 84.2105: "84.2"} {
+		if got := FormatScore(score); got != want {
+			t.Errorf("FormatScore(%v) = %s, want %s", score, got, want)
+		}
 	}
 }

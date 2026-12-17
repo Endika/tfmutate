@@ -3,10 +3,11 @@
 package report
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -25,12 +26,13 @@ type Module struct {
 	FailUnder *float64
 }
 
-// Passed applies the module's threshold, or the plain survivor rule without one.
-func (m Module) Passed() bool {
-	if m.FailUnder == nil {
-		return m.Report.Passed()
+// name is how the module is told apart from others: its directory when known,
+// else the module's own name.
+func (m Module) name() string {
+	if m.Dir != "" && m.Dir != "." {
+		return m.Dir
 	}
-	return m.Report.PassesAt(*m.FailUnder)
+	return m.Report.Module
 }
 
 func (m Module) path(file string) string { return path.Join(m.Dir, file) }
@@ -57,12 +59,18 @@ func Known(format string) bool { _, ok := formats[format]; return ok }
 
 // Formats returns the supported format names, sorted.
 func Formats() []string {
-	names := make([]string, 0, len(formats))
-	for name := range formats {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(formats))
+}
+
+// FormatScore renders a score in percent truncated down to one decimal, so a
+// score never looks like it reaches a threshold it misses.
+func FormatScore(score float64) string {
+	return strconv.FormatFloat(math.Floor(score*10)/10, 'f', 1, 64)
+}
+
+// FormatThreshold renders a --fail-under percentage as given.
+func FormatThreshold(failUnder float64) string {
+	return strconv.FormatFloat(failUnder, 'f', -1, 64)
 }
 
 var formats = map[string]func([]Module, Options) ([]byte, error){
@@ -103,10 +111,7 @@ func entries(r domain.Report) []entry {
 		out[i] = entry{o, classify(o, equivalent)}
 	}
 	slices.SortStableFunc(out, func(a, b entry) int {
-		return cmp.Or(
-			cmp.Compare(a.Mutant.File, b.Mutant.File),
-			cmp.Compare(a.Mutant.Line, b.Mutant.Line),
-		)
+		return domain.CompareLocation(a.Outcome, b.Outcome)
 	})
 	return out
 }

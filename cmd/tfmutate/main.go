@@ -306,7 +306,7 @@ func (s *session) mutate(service app.Service, inv invocation, opts app.Options) 
 	s.printed = true
 	outln(s.stdout, renderAs(result, name, s.cfg.Matrix, mod.FailUnder))
 	s.completed = append(s.completed, mod)
-	s.survived = s.survived || !mod.Passed()
+	s.survived = s.survived || !mod.Report.PassesWith(mod.FailUnder)
 	return nil
 }
 

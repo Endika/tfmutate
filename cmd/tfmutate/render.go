@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/report"
 )
 
 // render formats the report: a header per module, then SURVIVED, INVALID
@@ -44,8 +44,8 @@ func renderAs(r domain.Report, name string, matrix bool, failUnder *float64) str
 		header += fmt.Sprintf(", %d cached", cached)
 	}
 	if failUnder != nil {
-		header += fmt.Sprintf(", score %.1f%% (fail under %s%%)", r.Score(),
-			strconv.FormatFloat(*failUnder, 'f', -1, 64))
+		header += fmt.Sprintf(", score %s%% (fail under %s%%)",
+			report.FormatScore(r.Score()), report.FormatThreshold(*failUnder))
 	}
 	lines := []string{header}
 	for _, o := range r.Survivors() {

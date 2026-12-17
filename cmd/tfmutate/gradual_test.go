@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/domain"
 )
 
 const survivorModuleFiles = "variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n"
@@ -273,5 +275,18 @@ func TestRunInvalidEnvIsAUsageError(t *testing.T) {
 	t.Setenv("TFMUTATE_JOBS", "many")
 	if code, _, errOut := runModule(t, "-q", module); code != 2 || !strings.Contains(errOut, "TFMUTATE_JOBS: ") {
 		t.Errorf("code %d, err %q", code, errOut)
+	}
+}
+
+func TestHeaderNeverRoundsTheScoreUpToTheThreshold(t *testing.T) {
+	r := domain.Report{Module: "m", Outcomes: []domain.Outcome{
+		{Mutant: domain.Mutant{File: "a.tf", Line: 1}, Killed: true},
+		{Mutant: domain.Mutant{File: "a.tf", Line: 2}, Killed: true},
+		{Mutant: domain.Mutant{File: "a.tf", Line: 3}},
+	}}
+	failUnder := 66.7
+	got := renderAs(r, "m", false, &failUnder)
+	if !strings.Contains(got, "score 66.6% (fail under 66.7%)") {
+		t.Errorf("got %q", got)
 	}
 }

@@ -59,7 +59,7 @@ func junitModule(m Module) junitSuite {
 	es := entries(r)
 	c := count(es)
 	suite := junitSuite{
-		Name: r.Module, Tests: c.Total, Failures: c.Survived,
+		Name: m.name(), Tests: c.Total, Failures: c.Survived,
 		Skipped: c.Equivalent + c.Invalid + c.TimedOut,
 	}
 	for _, e := range es {

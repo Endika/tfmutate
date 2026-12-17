@@ -352,6 +352,20 @@ func TestScore(t *testing.T) {
 	}
 }
 
+func TestPassesWith(t *testing.T) {
+	survivor := scoreReport(4, 1) // score 80, one survivor
+	at80, at81 := 80.0, 81.0
+	if survivor.PassesWith(nil) {
+		t.Error("without a threshold any survivor fails")
+	}
+	if !scoreReport(2, 0).PassesWith(nil) {
+		t.Error("without a threshold and without survivors it passes")
+	}
+	if !survivor.PassesWith(&at80) || survivor.PassesWith(&at81) {
+		t.Error("with a threshold the score decides")
+	}
+}
+
 func TestPassesAtThresholdBoundary(t *testing.T) {
 	r := scoreReport(4, 1) // exactly 80
 	tests := []struct {
