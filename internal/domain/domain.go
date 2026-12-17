@@ -237,13 +237,16 @@ func (r Report) Survivors() []Outcome {
 // byLocation orders outcomes by file and then line; mutants on the same line
 // keep the order in which they were generated.
 func byLocation(outcomes []Outcome) []Outcome {
-	slices.SortStableFunc(outcomes, func(a, b Outcome) int {
-		return cmp.Or(
-			cmp.Compare(a.Mutant.File, b.Mutant.File),
-			cmp.Compare(a.Mutant.Line, b.Mutant.Line),
-		)
-	})
+	slices.SortStableFunc(outcomes, CompareLocation)
 	return outcomes
+}
+
+// CompareLocation orders outcomes by file and then line.
+func CompareLocation(a, b Outcome) int {
+	return cmp.Or(
+		cmp.Compare(a.Mutant.File, b.Mutant.File),
+		cmp.Compare(a.Mutant.Line, b.Mutant.Line),
+	)
 }
 
 // Passed reports whether no undeclared mutant survived.
@@ -261,6 +264,15 @@ func (r Report) Score() float64 {
 
 // PassesAt reports whether the score reaches threshold, a percentage.
 func (r Report) PassesAt(threshold float64) bool { return r.Score() >= threshold }
+
+// PassesWith applies the pass rule: with no threshold any surviving mutant
+// fails; with one, the score must reach it.
+func (r Report) PassesWith(failUnder *float64) bool {
+	if failUnder == nil {
+		return r.Passed()
+	}
+	return r.PassesAt(*failUnder)
+}
 
 // Matrix builds the kill matrix of the report.
 func (r Report) Matrix() KillMatrix { return BuildKillMatrix(r.Tests, r.Outcomes) }

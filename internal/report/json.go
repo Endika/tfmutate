@@ -48,7 +48,7 @@ func JSON(mods []Module, o Options) ([]byte, error) {
 	doc := jsonDoc{Passed: true, Modules: make([]jsonReport, len(mods))}
 	for i, m := range mods {
 		doc.Modules[i] = jsonModule(m, o)
-		doc.Passed = doc.Passed && m.Passed()
+		doc.Passed = doc.Passed && m.Report.PassesWith(m.FailUnder)
 	}
 	return marshal(doc)
 }
@@ -57,7 +57,7 @@ func jsonModule(m Module, o Options) jsonReport {
 	r := m.Report
 	es := entries(r)
 	doc := jsonReport{
-		Module: r.Module, Path: m.Dir, Scope: r.Scope, Passed: m.Passed(),
+		Module: r.Module, Path: m.Dir, Scope: r.Scope, Passed: m.Report.PassesWith(m.FailUnder),
 		Score: r.Score(), FailUnder: m.FailUnder,
 		Counts: count(es), Mutants: make([]jsonMutant, len(es)),
 	}

@@ -91,7 +91,7 @@ tfmutate --fail-under 80 path/to/module
 
 A module fails only when its score is below the threshold; without one, any
 survivor fails it. The header then ends with the score, for example
-`, score 84.2% (fail under 80%)`, and the JSON report gains `fail_under` next
+`, score 84.2% (fail under 80%)` (the score is cut down to one decimal, never rounded up), and the JSON report gains `fail_under` next
 to the `score` it always has. Put `fail_under = 80` in `.tfmutate.hcl` to give
 each module its own threshold; the flag wins over the file.
 
@@ -117,11 +117,11 @@ not change.
 | Format | Content |
 |--------|---------|
 | `json` | `passed` and a `modules` list; each module has its name, path, scope, counts, every mutant with its status, and with `--matrix` the test findings |
-| `junit` | JUnit XML, a `<testsuites>` root with one suite per module: survivors are failures, equivalent, invalid and timed-out mutants are skipped |
+| `junit` | JUnit XML, a `<testsuites>` root with one suite per module, named by its path: survivors are failures, equivalent, invalid and timed-out mutants are skipped |
 | `gitlab` | GitLab Code Quality: survivors are `major`, timeouts `minor` |
 | `sarif` | SARIF 2.1.0 for GitHub code scanning: survivors are errors, timeouts warnings |
 | `github` | GitHub Actions annotations (`::error file=...,line=...::`) |
-| `markdown` | short summary to append to `$GITHUB_STEP_SUMMARY` or post on a merge request |
+| `markdown` | short summary to append to `$GITHUB_STEP_SUMMARY` or post on a merge request; each heading names the module by its path and, with a threshold, its verdict |
 
 Paths in the reports are relative to the working directory, so run
 `tfmutate` from the repository root. In `json`, `killed` does not include the
