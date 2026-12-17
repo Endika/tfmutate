@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/Endika/tfmutate/compare/v1.4.1...v1.4.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **cli:** let a flag override both cache variables and catch report paths that differ only in spelling ([5559170](https://github.com/Endika/tfmutate/commit/5559170ba760acb2f57e18f6b62e533925adcd60))
+
 ## [1.4.1](https://github.com/Endika/tfmutate/compare/v1.4.0...v1.4.1) (2026-12-17)
 
 
