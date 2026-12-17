@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 func defaultTimeout() time.Duration { return 10 * time.Minute }
@@ -31,8 +33,7 @@ type config struct {
 	EquivalentsSet bool   // --equivalents was given (even as ""), so it beats .tfmutate.hcl
 	CacheDir       string // "" means the default under os.UserCacheDir
 	NoCache        bool
-	OperatorsSpec  string // --operators value, e.g. "core,tags" or "all"
-	OperatorsSet   bool   // --operators was given, so it beats .tfmutate.hcl
+	Groups         []operators.Group // --operators; nil when not given, so .tfmutate.hcl decides
 	Reports        []reportSpec
 	FailUnder      float64 // minimum mutation score in percent; meaningful when FailUnderSet
 	FailUnderSet   bool    // --fail-under was given, so it beats .tfmutate.hcl
@@ -184,6 +185,20 @@ func (f durationFlag) Set(s string) error {
 	return nil
 }
 
+// groupsFlag is the --operators flag, validated when it is parsed.
+type groupsFlag struct{ v *[]operators.Group }
+
+func (f groupsFlag) String() string { return "" }
+
+func (f groupsFlag) Set(s string) error {
+	g, err := operators.ParseGroups(s)
+	if err != nil {
+		return err
+	}
+	*f.v = g
+	return nil
+}
+
 // envFlags are the flags that TFMUTATE_<NAME> can set (upper case, "-" as "_").
 // Any other TFMUTATE_* variable is not ours to read: CI templates use some.
 var envFlags = []string{
@@ -254,7 +269,7 @@ func parseArgsEnv(argv []string, lookup func(string) (string, bool)) (config, er
 	fs.BoolVar(&cfg.Recursive, "r", false, "")
 	fs.BoolVar(&cfg.Recursive, "recursive", false, "")
 	fs.StringVar(&cfg.Equivalents, "equivalents", cfg.Equivalents, "")
-	fs.StringVar(&cfg.OperatorsSpec, "operators", "", "")
+	fs.Var(groupsFlag{&cfg.Groups}, "operators", "")
 	fs.StringVar(&cfg.CacheDir, "cache", "", "")
 	fs.BoolVar(&cfg.NoCache, "no-cache", false, "")
 	fs.Var(durationFlag{&cfg.Timeout}, "timeout", "")
@@ -301,8 +316,6 @@ func parseArgsEnv(argv []string, lookup func(string) (string, bool)) (config, er
 			cfg.TimeoutSet = true
 		case "equivalents":
 			cfg.EquivalentsSet = true
-		case "operators":
-			cfg.OperatorsSet = true
 		case "fail-under":
 			cfg.FailUnderSet = true
 		}

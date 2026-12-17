@@ -2,7 +2,6 @@ package main
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +13,7 @@ func TestSettingsPrecedence(t *testing.T) {
 	prefixes := []string{"p:"}
 	enabled := true
 	fc := tfconfig.Config{
-		Groups: []string{"core"}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: 2 * time.Minute, TimeoutSet: true,
+		Groups: []operators.Group{operators.GroupCore}, TagPrefixes: &prefixes, Equivalents: "e.txt", Timeout: 2 * time.Minute, TimeoutSet: true,
 		OperatorOverrides: map[string]operators.Override{"flip_bool": {Enabled: &enabled}},
 		Dir:               "/base",
 	}
@@ -25,9 +24,8 @@ func TestSettingsPrecedence(t *testing.T) {
 	if got := s.equivalentsPath(); got != "/base/e.txt" {
 		t.Errorf("file equivalents not applied: %q", got)
 	}
-	groups, err := s.groups()
-	if err != nil || !reflect.DeepEqual(groups, []operators.Group{operators.GroupCore}) {
-		t.Errorf("file groups not applied: %v, %v", groups, err)
+	if groups := s.groups(); !reflect.DeepEqual(groups, []operators.Group{operators.GroupCore}) {
+		t.Errorf("file groups not applied: %v", groups)
 	}
 
 	s = settings{flags: config{
@@ -47,34 +45,23 @@ func TestSettingsPrecedence(t *testing.T) {
 }
 
 func TestSettingsGroups(t *testing.T) {
-	file := tfconfig.Config{Groups: []string{"security"}}
+	file := tfconfig.Config{Groups: []operators.Group{operators.GroupSecurity}}
 	tests := []struct {
-		name    string
-		s       settings
-		want    []operators.Group
-		wantErr string
+		name string
+		s    settings
+		want []operators.Group
 	}{
-		{"default is core", settings{}, []operators.Group{operators.GroupCore}, ""},
+		{"default is core", settings{}, []operators.Group{operators.GroupCore}},
 		{"file groups", settings{file: file},
-			[]operators.Group{operators.GroupSecurity}, ""},
+			[]operators.Group{operators.GroupSecurity}},
 		{"flag beats file",
-			settings{flags: config{OperatorsSet: true, OperatorsSpec: "tags"}, file: file},
-			[]operators.Group{operators.GroupTags}, ""},
-		{"empty file list is an error naming the file",
-			settings{file: tfconfig.Config{Groups: []string{}}, filePath: "/m/.tfmutate.hcl"},
-			nil, "/m/.tfmutate.hcl: "},
+			settings{flags: config{Groups: []operators.Group{operators.GroupTags}}, file: file},
+			[]operators.Group{operators.GroupTags}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.s.groups()
-			if tc.wantErr != "" {
-				if err == nil || !strings.HasPrefix(err.Error(), tc.wantErr) {
-					t.Fatalf("want error starting %q, got %v", tc.wantErr, err)
-				}
-				return
-			}
-			if err != nil || !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("got %v, %v; want %v", got, err, tc.want)
+			if got := tc.s.groups(); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got %v; want %v", got, tc.want)
 			}
 		})
 	}

@@ -27,9 +27,8 @@ const FileName = ".tfmutate.hcl"
 // Config is the content of a .tfmutate.hcl file. Every field is optional:
 // the zero value means "not set".
 type Config struct {
-	// Groups is the "operators" attribute: the operator groups to run. It
-	// distinguishes absent (nil: default) from an explicit empty list.
-	Groups []string
+	// Groups is the validated "operators" attribute; nil when absent.
+	Groups []operators.Group
 	// OperatorOverrides holds the operator "<name>" blocks by operator name.
 	OperatorOverrides map[string]operators.Override
 	// TagPrefixes distinguishes absent (nil: detect automatically) from an
@@ -162,9 +161,13 @@ func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 	var d hcl.Diagnostics
 	switch attr.Name {
 	case "operators":
-		d = gohcl.DecodeExpression(attr.Expr, nil, &cfg.Groups)
-		if !d.HasErrors() && cfg.Groups == nil {
-			cfg.Groups = []string{} // explicit [] stays distinguishable from absent
+		var names []string
+		if d = gohcl.DecodeExpression(attr.Expr, nil, &names); !d.HasErrors() {
+			groups, err := parseGroups(attr.Expr, names)
+			if err != nil {
+				return err
+			}
+			cfg.Groups = groups
 		}
 	case "tag_prefixes":
 		var v []string
@@ -207,6 +210,32 @@ func parseTopAttr(cfg *Config, attr *hclsyntax.Attribute) error {
 		return diagError(d)
 	}
 	return nil
+}
+
+// parseGroups validates the elements of the "operators" list, each one group
+// name or "all", reporting the position of the offending element.
+func parseGroups(list hclsyntax.Expression, names []string) ([]operators.Group, error) {
+	if len(names) == 0 {
+		_, err := operators.ParseGroups("")
+		return nil, fmt.Errorf("%s: %w", pos(list.Range()), err)
+	}
+	var out []operators.Group
+	for i, name := range names {
+		at := list.Range()
+		if tuple, ok := list.(*hclsyntax.TupleConsExpr); ok {
+			at = tuple.Exprs[i].Range()
+		}
+		if strings.Contains(name, ",") {
+			return nil, fmt.Errorf("%s: operators: %q must be one group name, not a list",
+				pos(at), name)
+		}
+		groups, err := operators.ParseGroups(name)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", pos(at), err)
+		}
+		out = append(out, groups...)
+	}
+	return out, nil
 }
 
 // topAttrs are the attributes accepted at the top level of the file.

@@ -140,42 +140,42 @@ func checkSingleModuleFlags(cfg config, modules int) error {
 	return nil
 }
 
-// loadModule checks the module directory and loads its settings and groups.
+// loadModule checks the module directory and loads its settings.
 // The config file in use is announced once, however many modules share it.
 func loadModule(cfg config, t target, announced map[string]bool, stderr io.Writer) (
-	settings, []operators.Group, error) {
+	settings, error) {
 	if info, err := os.Stat(t.dir); err != nil || !info.IsDir() {
-		return settings{}, nil, fmt.Errorf("%s: not a directory", t.arg)
+		return settings{}, fmt.Errorf("%s: not a directory", t.arg)
 	}
 	set, err := loadSettings(cfg, t.dir)
 	if err != nil {
-		return settings{}, nil, err
+		return settings{}, err
 	}
 	if set.filePath != "" && !cfg.Quiet && !announced[set.filePath] {
 		announced[set.filePath] = true
 		outf(stderr, "tfmutate: using config %s\n", set.filePath)
 	}
-	groups, err := set.groups()
-	return set, groups, err
+	return set, nil
 }
 
 func listOperators(cfg config, t target, stdout, stderr io.Writer) int {
-	set, groups, err := loadModule(cfg, t, map[string]bool{}, stderr)
+	set, err := loadModule(cfg, t, map[string]bool{}, stderr)
 	if err != nil {
 		outf(stderr, "tfmutate: %v\n", err)
 		return 2
 	}
-	writeOperatorList(stdout, groups, set.file.OperatorOverrides)
+	writeOperatorList(stdout, set.groups(), set.file.OperatorOverrides)
 	return 0
 }
 
 // resolveInvocation resolves one module against its .tfmutate.hcl.
 func resolveInvocation(cfg config, t target, announced map[string]bool, stderr io.Writer) (
 	invocation, error) {
-	set, groups, err := loadModule(cfg, t, announced, stderr)
+	set, err := loadModule(cfg, t, announced, stderr)
 	if err != nil {
 		return invocation{}, err
 	}
+	groups := set.groups()
 	prefixes, auto, err := resolveTagPrefixes(set, t.dir, groups)
 	if err != nil {
 		return invocation{}, err

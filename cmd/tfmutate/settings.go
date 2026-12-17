@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	tfconfig "github.com/Endika/tfmutate/internal/config"
@@ -60,20 +59,15 @@ func resolveEquivalents(path string) (string, error) {
 }
 
 // groups picks the operator groups: explicit --operators, else the
-// "operators" setting of .tfmutate.hcl, else core. Either source is validated.
-func (s settings) groups() ([]operators.Group, error) {
+// "operators" setting of .tfmutate.hcl, else core.
+func (s settings) groups() []operators.Group {
 	switch {
-	case s.flags.OperatorsSet:
-		return operators.ParseGroups(s.flags.OperatorsSpec)
+	case s.flags.Groups != nil:
+		return s.flags.Groups
 	case s.file.Groups != nil:
-		// An explicit empty list is an error, like --operators "".
-		g, err := operators.ParseGroups(strings.Join(s.file.Groups, ","))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", s.filePath, err)
-		}
-		return g, nil
+		return s.file.Groups
 	}
-	return []operators.Group{operators.GroupCore}, nil
+	return []operators.Group{operators.GroupCore}
 }
 
 // failUnder is --fail-under, else the file's fail_under; nil means no threshold.
