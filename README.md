@@ -29,8 +29,8 @@ against the release's `checksums.txt` and installs it.
 
 <!-- x-release-please-start-version -->
 ```sh
-wget -O install.sh https://raw.githubusercontent.com/Endika/tfmutate/v1.4.0/install.sh
-sh install.sh 1.4.0 "$HOME/.local/bin"
+wget -O install.sh https://raw.githubusercontent.com/Endika/tfmutate/v1.4.1/install.sh
+sh install.sh 1.4.1 "$HOME/.local/bin"
 ```
 <!-- x-release-please-end -->
 
