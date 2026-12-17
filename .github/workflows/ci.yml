@@ -86,24 +86,31 @@ jobs:
         with:
           terraform_version: "1.15.9"
           terraform_wrapper: false
-      # The pinned version is not published yet in a release pull request.
-      - id: latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "version=$(gh release view --json tagName -q '.tagName | ltrimstr("v")')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The action runs the binary of this pull request, not a released one.
+      - run: |
+          go build -o "$RUNNER_TEMP/pr-bin/tfmutate" ./cmd/tfmutate
+          echo "$RUNNER_TEMP/pr-bin" >> "$GITHUB_PATH"
       - id: tfmutate
         uses: ./
         with:
-          version: ${{ steps.latest.outputs.version }}
-          modules: examples/basic
+          version: ""
+          modules: examples
+          recursive: "true"
+          fail-under: "80"
+          sarif: ${{ runner.temp }}/tfmutate.sarif
           args: --no-cache --equivalents examples/equivalents.txt
-      - name: the action reports a clean run and a valid JSON file
+      - name: the action reports a clean run, a JSON report and a SARIF report
         env:
           EXIT_CODE: ${{ steps.tfmutate.outputs.exit-code }}
           JSON: ${{ steps.tfmutate.outputs.json }}
+          SARIF: ${{ steps.tfmutate.outputs.sarif }}
         run: |
           test "$EXIT_CODE" = 0
-          jq -e . "$JSON" > /dev/null
+          jq -e '.passed and .modules[0].fail_under == 80' "$JSON" > /dev/null
+          jq -e '.version == "2.1.0"' "$SARIF" > /dev/null
 
   install:
     runs-on: ubuntu-latest
