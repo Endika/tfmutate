@@ -75,7 +75,7 @@ timeout      = "90s"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.Groups, []string{"core", "tags"}) ||
+	if !reflect.DeepEqual(c.Groups, []operators.Group{operators.GroupCore, operators.GroupTags}) ||
 		c.TagPrefixes == nil || !reflect.DeepEqual(*c.TagPrefixes, []string{"x:", "y:"}) ||
 		c.Equivalents != "eq/list.txt" || c.Timeout != 90*time.Second ||
 		c.Dir != dir {
@@ -178,15 +178,30 @@ func TestLoadMissingFile(t *testing.T) {
 	}
 }
 
-func TestLoadOperatorsAbsentVersusEmpty(t *testing.T) {
-	dir := t.TempDir()
-	absent, err := Load(write(t, dir, "a.hcl", ""))
+func TestLoadOperators(t *testing.T) {
+	absent, err := Load(write(t, t.TempDir(), "a.hcl", ""))
 	if err != nil || absent.Groups != nil {
 		t.Fatalf("absent: %+v %v", absent, err)
 	}
-	empty, err := Load(write(t, dir, "b.hcl", "operators = []\n"))
-	if err != nil || empty.Groups == nil || len(empty.Groups) != 0 {
-		t.Fatalf("empty: %+v %v", empty, err)
+	all, err := Load(write(t, t.TempDir(), "b.hcl", `operators = ["tags", "all"]`+"\n"))
+	if err != nil || len(all.Groups) != 6 || all.Groups[0] != operators.GroupTags {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+}
+
+func TestLoadRejectsBadOperators(t *testing.T) {
+	tests := map[string]struct{ src, want string }{
+		"empty list":   {"operators = []\n", "c.hcl:1: operators must not be empty"},
+		"comma list":   {"\noperators = [\"core\",\n  \"core,security\"]\n", `c.hcl:3: operators: "core,security" must be one group name`},
+		"unknown name": {"operators = [\n  \"bogus\"]\n", `c.hcl:2: unknown operator group "bogus"`},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(write(t, t.TempDir(), "c.hcl", tc.src))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 

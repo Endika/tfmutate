@@ -137,7 +137,7 @@ func TestParseArgs(t *testing.T) {
 		{"cache dir", []string{"--cache", "/c", "mod"},
 			config{Modules: []string{"mod"}, Jobs: 1, CacheDir: "/c", Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"operators", []string{"--operators", "security", "mod"},
-			config{Modules: []string{"mod"}, Jobs: 1, OperatorsSpec: "security", OperatorsSet: true, Equivalents: eq, Timeout: 10 * time.Minute}},
+			config{Modules: []string{"mod"}, Jobs: 1, Groups: []operators.Group{operators.GroupSecurity}, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"no cache", []string{"--no-cache", "mod"},
 			config{Modules: []string{"mod"}, Jobs: 1, NoCache: true, Equivalents: eq, Timeout: 10 * time.Minute}},
 		{"empty since is absent", []string{"--since", "", "mod"},

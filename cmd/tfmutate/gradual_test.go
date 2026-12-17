@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Endika/tfmutate/internal/domain"
+	"github.com/Endika/tfmutate/internal/operators"
 )
 
 const survivorModuleFiles = "variable \"a\" {\n  validation {\n    condition = var.a == var.b\n    error_message = \"x\"\n  }\n}\n"
@@ -169,7 +170,7 @@ func TestParseArgsEnvAppliesEveryKind(t *testing.T) {
 	want := config{
 		Modules: []string{"mod"}, Since: "origin/main", Files: []string{"a.tf", "b.tf"}, Jobs: 4,
 		Matrix: true, Quiet: true, Recursive: true, Equivalents: "eq.txt", EquivalentsSet: true,
-		Timeout: 30 * time.Second, TimeoutSet: true, OperatorsSpec: "security", OperatorsSet: true,
+		Timeout: 30 * time.Second, TimeoutSet: true, Groups: []operators.Group{operators.GroupSecurity},
 		CacheDir: "/c", FailUnder: 72.5, FailUnderSet: true,
 		Reports: []reportSpec{{"json", "a.json"}, {"junit", "b.xml"}},
 	}

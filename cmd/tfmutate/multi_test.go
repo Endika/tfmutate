@@ -149,6 +149,37 @@ func TestRunFilesWithSeveralModulesIsAUsageError(t *testing.T) {
 	}
 }
 
+func TestRunBadOperatorsIsOneUsageErrorForAllModules(t *testing.T) {
+	_, tree, _ := fakeSetup(t, strictScript)
+	addStrictModule(t, tree, "sub/m")
+	t.Chdir(tree)
+	var out, errOut strings.Builder
+	code := run([]string{"--operators", "bogus", "m", "sub/m"}, &out, &errOut)
+	if code != 2 || out.Len() != 0 || strings.Count(errOut.String(), `unknown operator group "bogus"`) != 1 {
+		t.Errorf("code %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+}
+
+func TestRunBadOperatorsEnvIsAUsageError(t *testing.T) {
+	module, _, _ := fakeSetup(t, strictScript)
+	t.Setenv("TFMUTATE_OPERATORS", "bogus")
+	var out, errOut strings.Builder
+	code := run([]string{module}, &out, &errOut)
+	if code != 2 || !strings.Contains(errOut.String(), "TFMUTATE_OPERATORS: unknown operator group") {
+		t.Errorf("code %d, err %q", code, errOut.String())
+	}
+}
+
+func TestRunConfigOperatorListWithCommaIsAnErrorWithPosition(t *testing.T) {
+	module, tree, _ := fakeSetup(t, strictScript)
+	writeAt(t, filepath.Join(tree, ".tfmutate.hcl"), "operators = [\"core,security\"]\n")
+	var out, errOut strings.Builder
+	code := run([]string{module}, &out, &errOut)
+	if code != 2 || !strings.Contains(errOut.String(), ".tfmutate.hcl:1: operators: \"core,security\" must be one group name") {
+		t.Errorf("code %d, err %q", code, errOut.String())
+	}
+}
+
 func TestRunListOperatorsWithSeveralModulesIsAUsageError(t *testing.T) {
 	_, tree, _ := fakeSetup(t, strictScript)
 	addStrictModule(t, tree, "sub/m")
