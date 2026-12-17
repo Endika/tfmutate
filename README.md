@@ -161,18 +161,20 @@ steps:
 | `modules` | `.` | modules, separated by whitespace |
 | `recursive` | `false` | find modules below those directories (`-r`) |
 | `since` | pull request base | git ref; empty on other events means every line |
-| `jobs` | `1` | mutants run at once |
+| `jobs` | `1` | mutants run at once; empty leaves it to `TFMUTATE_JOBS` |
 | `args` | | extra flags, e.g. `--no-cache --operators security` |
 | `fail-under` | | minimum mutation score in percent instead of failing on any survivor |
-| `version` | the action's own | tfmutate version to install |
+| `version` | the action's own | tfmutate version to install; empty uses the `tfmutate` on `PATH` |
 | `annotations` | `true` | GitHub annotations for survivors |
 | `step-summary` | `true` | markdown summary in the job summary |
 | `sarif` | | path to write a SARIF report |
 | `json` | `$RUNNER_TEMP/tfmutate.json` | path of the JSON report |
 
+<!-- x-release-please-start-version -->
 Outputs: `exit-code`, `json` and `sarif`. The step fails with tfmutate's exit
-code. Pin a release (`@v1.2.0`) or a commit instead of `@v1` if you want
+code. Pin a release (`@v1.4.1`) or a commit instead of `@v1` if you want
 updates to be explicit.
+<!-- x-release-please-end -->
 
 GitLab CI: include the template from a tag and extend its hidden job. It runs
 in the `hashicorp/terraform` image, mutates only the merge request's changes

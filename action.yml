@@ -16,13 +16,13 @@ inputs:
     description: Git ref; only lines changed since it are mutated. Empty means origin/<base branch> on pull requests and every line otherwise.
     default: ""
   jobs:
-    description: Mutants run at once (-j).
-    default: "1"
+    description: Mutants run at once (-j). Empty leaves it to TFMUTATE_JOBS or the default, 1.
+    default: ""
   args:
     description: Extra tfmutate flags, separated by whitespace.
     default: ""
   version:
-    description: tfmutate version to install, without the leading v.
+    description: tfmutate version to install, without the leading v. Empty uses the tfmutate already on PATH.
     default: "1.4.1" # x-release-please-version
   fail-under:
     description: Minimum mutation score in percent; empty fails on any survivor (or uses fail_under from .tfmutate.hcl).
@@ -61,6 +61,10 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         BIN_DIR: ${{ runner.temp }}/tfmutate-bin
       run: |
+        if [ -z "$VERSION" ]; then
+          command -v tfmutate > /dev/null || { echo "::error::version is empty and tfmutate is not on PATH"; exit 1; }
+          exit 0
+        fi
         sh "$ACTION_PATH/install.sh" "$VERSION" "$BIN_DIR"
         echo "$BIN_DIR" >> "$GITHUB_PATH"
 
@@ -83,7 +87,8 @@ runs:
         RUNNER_TEMP_DIR: ${{ runner.temp }}
       run: |
         JSON="${JSON:-$RUNNER_TEMP_DIR/tfmutate.json}"
-        flags=(-q -j "$JOBS" --report "json=$JSON")
+        flags=(-q --report "json=$JSON")
+        [ -z "$JOBS" ] || flags+=(-j "$JOBS")
         if [ -z "$SINCE" ] && [ "$EVENT_NAME" = pull_request ]; then
           SINCE="origin/$BASE_REF"
         fi
@@ -94,7 +99,7 @@ runs:
         [ -z "$SARIF" ] || flags+=(--report "sarif=$SARIF")
         summary="$RUNNER_TEMP_DIR/tfmutate-summary.md"
         # A report left by an earlier run in the same job must not be shown as this one.
-        rm -f "$summary" "$JSON"
+        rm -f "$summary" "$JSON" ${SARIF:+"$SARIF"}
         [ "$STEP_SUMMARY" != true ] || flags+=(--report "markdown=$summary")
 
         # Word splitting is intended: these inputs are lists of modules and flags.
