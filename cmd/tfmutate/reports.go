@@ -34,7 +34,7 @@ func (f reportFlag) Set(v string) error {
 		return fmt.Errorf("--report %s: empty path", format)
 	}
 	for _, s := range *f.specs {
-		if path != stdoutPath && s.Path == path {
+		if path != stdoutPath && filepath.Clean(s.Path) == filepath.Clean(path) {
 			return fmt.Errorf("--report: path %q is used twice", path)
 		}
 	}

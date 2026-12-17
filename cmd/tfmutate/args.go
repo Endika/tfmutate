@@ -101,11 +101,11 @@ flags:
                       at least PCT, instead of failing on any survivor; 0 to 100 (default: the
                       "fail_under" setting of .tfmutate.hcl, else any survivor fails)
   --report FORMAT=PATH
-                      also write a machine-readable report, only when the run completes
-                      (exit 0 or 1); repeatable, one file per report, "-" is stdout (after
-                      the text report). Formats: json, junit, gitlab (Code Quality), sarif,
-                      github (workflow annotations), markdown (job or MR summary). File
-                      paths in reports are relative to the working directory
+                      also write a machine-readable report, for every module that
+                      completed, even if another fails (exit 2); repeatable, one file per
+                      report, "-" is stdout (after the text report). Formats: json, junit, gitlab
+                      (Code Quality), sarif, github (workflow annotations), markdown (job or
+                      MR summary). File paths in reports are relative to the working directory
   --list              print the mutants as JSON lines and exit; runs no terraform. Each line
                       carries "module", the module path relative to the working directory
   --list-operators    print the operator catalog and exit; runs no terraform. One line per
@@ -200,12 +200,16 @@ func envName(flagName string) string {
 
 // applyEnv sets, through the flag's own validation, every allowlisted flag
 // that the command line did not set. An empty variable counts as unset;
-// TFMUTATE_REPORT holds a comma-separated list of FORMAT=PATH.
+// TFMUTATE_REPORT holds a comma-separated list of FORMAT=PATH. --cache and
+// --no-cache exclude each other, so either on the command line silences both
+// variables and a job can override a CI-wide one with the opposite flag.
 func applyEnv(fs *flag.FlagSet, lookup func(string) (string, bool)) error {
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	cacheGiven := given["cache"] || given["no-cache"]
 	for _, name := range envFlags {
-		if given[name] || given[shortFlag[name]] {
+		cacheFlag := name == "cache" || name == "no-cache"
+		if given[name] || given[shortFlag[name]] || (cacheGiven && cacheFlag) {
 			continue
 		}
 		value, ok := lookup(envName(name))

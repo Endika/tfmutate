@@ -290,3 +290,22 @@ func TestHeaderNeverRoundsTheScoreUpToTheThreshold(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestParseArgsEnvCacheFlagOverridesBothVariables(t *testing.T) {
+	both := map[string]string{"TFMUTATE_CACHE": "/x", "TFMUTATE_NO_CACHE": "true"}
+	if _, err := parseArgsEnv([]string{"mod"}, lookupFrom(both)); err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
+		t.Errorf("both variables alone must stay exclusive: %v", err)
+	}
+	got, err := parseArgsEnv([]string{"--no-cache", "mod"}, lookupFrom(map[string]string{"TFMUTATE_CACHE": "/x"}))
+	if err != nil || !got.NoCache || got.CacheDir != "" {
+		t.Errorf("--no-cache over TFMUTATE_CACHE: %+v %v", got, err)
+	}
+	got, err = parseArgsEnv([]string{"--cache", "/y", "mod"}, lookupFrom(map[string]string{"TFMUTATE_NO_CACHE": "true"}))
+	if err != nil || got.NoCache || got.CacheDir != "/y" {
+		t.Errorf("--cache over TFMUTATE_NO_CACHE: %+v %v", got, err)
+	}
+	got, err = parseArgsEnv([]string{"--cache", "/y", "mod"}, lookupFrom(both))
+	if err != nil || got.NoCache || got.CacheDir != "/y" {
+		t.Errorf("--cache over both variables: %+v %v", got, err)
+	}
+}

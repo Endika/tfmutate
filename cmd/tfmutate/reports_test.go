@@ -44,6 +44,10 @@ func TestParseArgsReportErrors(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "used twice") {
 		t.Errorf("duplicate path: got %v", err)
 	}
+	_, err = parseArgs([]string{"--report", "json=r/a.json", "--report", "sarif=./r/a.json", "mod"})
+	if err == nil || !strings.Contains(err.Error(), "used twice") {
+		t.Errorf("paths that differ only in spelling: got %v", err)
+	}
 }
 
 func TestParseArgsReportsMayShareStdout(t *testing.T) {

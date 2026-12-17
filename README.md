@@ -109,8 +109,8 @@ input.
 
 ### CI reports
 
-`--report FORMAT=PATH` also writes a machine-readable report when the run
-completes (exit `0` or `1`). Repeat it for several formats; `-` as the path
+`--report FORMAT=PATH` also writes a machine-readable report for every module
+that completed, even when another one fails (exit `2`). Repeat it for several formats; `-` as the path
 prints to stdout after the text report. The text report and the exit codes do
 not change.
 
